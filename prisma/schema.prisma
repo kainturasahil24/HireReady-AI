@@ -1,0 +1,208 @@
+// HireReady AI – database schema
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// The kind of analysis stored against a resume.
+enum ResumeAnalysisType {
+  RESUME_ANALYSIS
+  JOB_MATCH
+  RESUME_IMPROVEMENT
+}
+
+enum InterviewSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+/// One HireReady account. The password is stored only as a bcrypt hash.
+model User {
+  id               String             @id @default(cuid())
+  email            String             @unique
+  name             String?
+  passwordHash     String
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  settings         UserSettings?
+  resumes          Resume[]
+  jobDescriptions  JobDescription[]
+  resumeAnalyses   ResumeAnalysis[]
+  acceptedChanges  AcceptedResumeChange[]
+  interviewSessions InterviewSession[]
+  careerRoadmaps   CareerRoadmap[]
+}
+
+/// Profile and preferences for one user. The id is the same as the user id.
+model UserSettings {
+  id                 String   @id
+  user               User     @relation(fields: [id], references: [id], onDelete: Cascade)
+  fullName           String?
+  email              String?
+  targetRole         String?
+  experienceLevel    String   @default("mid")
+  weeklyHours        Int      @default(5)
+  emailUpdates       Boolean  @default(false)
+  interviewReminders Boolean  @default(true)
+  updatedAt          DateTime @updatedAt
+}
+
+/// Resume text submitted by a user to any resume workflow.
+/// For PDF uploads, content holds the extracted text and the file fields
+/// keep the upload metadata. The original PDF file is not stored.
+model Resume {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  content   String           @db.Text
+  fileName  String?
+  fileSize  Int?
+  mimeType  String?
+  pageCount Int?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  analyses  ResumeAnalysis[]
+  acceptedChanges AcceptedResumeChange[]
+  interviewSessions InterviewSession[]
+
+  @@index([userId, createdAt])
+  @@index([userId, fileName])
+}
+
+/// Job description text used for a job match.
+model JobDescription {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  company   String?
+  content   String           @db.Text
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  analyses  ResumeAnalysis[]
+  interviewSessions InterviewSession[]
+
+  @@index([userId, createdAt])
+}
+
+/// A resume analysis, job match or resume rewrite with its validated AI output.
+model ResumeAnalysis {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type             ResumeAnalysisType
+  resumeId         String?
+  resume           Resume?            @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  jobDescriptionId String?
+  jobDescription   JobDescription?    @relation(fields: [jobDescriptionId], references: [id], onDelete: SetNull)
+  title            String
+  score            Int?
+  /// Request metadata (no full resume text).
+  input            Json
+  /// Validated AI result payload.
+  result           Json
+  createdAt        DateTime           @default(now())
+  acceptedChanges  AcceptedResumeChange[]
+
+  @@index([userId, createdAt])
+  @@index([userId, type])
+  @@index([resumeId])
+  @@index([jobDescriptionId])
+}
+
+/// One mock interview. Answers are stored in InterviewAnswer.
+model InterviewSession {
+  id               String                 @id @default(cuid())
+  userId           String
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeId         String?
+  resume           Resume?                @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  jobDescriptionId String?
+  jobDescription   JobDescription?        @relation(fields: [jobDescriptionId], references: [id], onDelete: SetNull)
+  role             String
+  level            String                 @default("mid")
+  focus            String                 @default("mixed")
+  interviewType    String                 @default("mixed")
+  difficulty       String                 @default("medium")
+  questionCount    Int
+  status           InterviewSessionStatus @default(IN_PROGRESS)
+  averageScore     Int?
+  finalSummary     String?
+  finalReport      Json?
+  pendingQuestion  Json?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  answers          InterviewAnswer[]
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+}
+
+/// One question, answer, score and evaluation inside an interview session.
+model InterviewAnswer {
+  id         String          @id @default(cuid())
+  sessionId  String
+  session    InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// 0-based position of the answer in the session.
+  position   Int
+  question   String          @db.Text
+  answer     String          @db.Text
+  score      Int
+  /// Validated evaluation: strengths, improvements and model answer.
+  evaluation Json
+  createdAt  DateTime        @default(now())
+
+  @@unique([sessionId, position])
+  @@index([sessionId])
+}
+
+/// One AI improvement suggestion that the user accepted (possibly after
+/// editing it). The original Resume row is never changed.
+model AcceptedResumeChange {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeId     String
+  resume       Resume         @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  analysisId   String
+  analysis     ResumeAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  /// summary | experience | project
+  section      String
+  originalText String         @db.Text
+  improvedText String         @db.Text
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([resumeId, createdAt])
+  @@index([analysisId])
+}
+
+/// A generated career roadmap with its phased plan stored as JSON.
+model CareerRoadmap {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  targetRole    String
+  currentLevel  String
+  timelineWeeks Int
+  weeklyHours   Int
+  /// Request metadata used to generate the plan.
+  input         Json
+  /// Validated AI result payload.
+  result        Json
+  /// Completed task keys for progress tracking.
+  progress      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}

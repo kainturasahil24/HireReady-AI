@@ -1,0 +1,163 @@
+import { createHash } from "node:crypto";
+import { analyzeResume } from "@/lib/ai/features/analyze-resume";
+import { requireUser } from "@/lib/auth/session";
+import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
+import {
+  MAX_ANALYSIS_TEXT_CHARS,
+  MIN_PDF_TEXT_CHARS,
+} from "@/lib/resume/constants";
+import {
+  releaseAnalysisLock,
+  tryAcquireAnalysisLock,
+} from "@/lib/server/analysis-lock";
+import { saveResumeAnalysis } from "@/lib/server/results";
+import {
+  findExistingResumeAnalysis,
+  getOwnedResume,
+} from "@/lib/server/resumes";
+import {
+  fieldErrorsFrom,
+  resumeAnalyzeSchema,
+} from "@/lib/validations/schemas";
+
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireUser();
+
+    const body = await readJsonBody(request);
+    if (!body.ok) return body.response;
+
+    const parsed = resumeAnalyzeSchema.safeParse(body.data);
+    if (!parsed.success) {
+      return jsonError(
+        422,
+        "VALIDATION_ERROR",
+        "Check the highlighted fields.",
+        fieldErrorsFrom(parsed.error),
+      );
+    }
+
+    const { resumeId, resumeText, targetRole } = parsed.data;
+
+    /* ---------------- Uploaded PDF resume flow (resumeId) ---------------- */
+    if (resumeId) {
+      const resume = await getOwnedResume(user.id, resumeId);
+      if (!resume) {
+        return jsonError(
+          404,
+          "RESUME_NOT_FOUND",
+          "Resume not found. Upload the PDF again.",
+        );
+      }
+
+      // Avoid duplicate AI calls: return the saved analysis for this resume.
+      const existing = await findExistingResumeAnalysis(user.id, resume.id);
+      if (existing) {
+        return jsonOk({
+          id: existing.id,
+          saved: true,
+          duplicate: true,
+          result: existing.result,
+        });
+      }
+
+      if (resume.content.length < MIN_PDF_TEXT_CHARS) {
+        return jsonError(
+          422,
+          "RESUME_TEXT_TOO_SHORT",
+          "This resume has too little text to analyze. Upload a resume with more detail.",
+        );
+      }
+
+      const lockKey = `resume:${user.id}:${resume.id}`;
+      if (!tryAcquireAnalysisLock(lockKey)) {
+        return jsonError(
+          409,
+          "ANALYSIS_IN_PROGRESS",
+          "This resume is already being analyzed. Wait for it to finish.",
+        );
+      }
+
+      try {
+        // Another request may have finished between the check and the lock.
+        const existingAfterLock = await findExistingResumeAnalysis(
+          user.id,
+          resume.id,
+        );
+        if (existingAfterLock) {
+          return jsonOk({
+            id: existingAfterLock.id,
+            saved: true,
+            duplicate: true,
+            result: existingAfterLock.result,
+          });
+        }
+
+        const analysisText = resume.content.slice(0, MAX_ANALYSIS_TEXT_CHARS);
+        const result = await analyzeResume({ resumeText: analysisText, targetRole });
+        const saved = await saveResumeAnalysis({
+          userId: user.id,
+          type: "RESUME_ANALYSIS",
+          title: targetRole
+            ? `Resume analysis · ${targetRole}`
+            : `Resume analysis · ${resume.title}`,
+          score: result.overallScore,
+          resumeId: resume.id,
+          input: {
+            source: "pdf",
+            resumeId: resume.id,
+            fileName: resume.fileName,
+            pageCount: resume.pageCount,
+            targetRole: targetRole ?? null,
+            resumeCharacters: resume.content.length,
+            analyzedCharacters: analysisText.length,
+            truncated: resume.content.length > analysisText.length,
+          },
+          result,
+        });
+        return jsonOk(saved);
+      } finally {
+        releaseAnalysisLock(lockKey);
+      }
+    }
+
+    /* ---------------- Pasted text flow (resumeText) ---------------- */
+    const text = resumeText ?? "";
+    const lockKey = `text:${user.id}:${createHash("sha256").update(text).digest("hex")}`;
+    if (!tryAcquireAnalysisLock(lockKey)) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "This resume is already being analyzed. Wait for it to finish.",
+      );
+    }
+
+    try {
+      const result = await analyzeResume({ resumeText: text, targetRole });
+      const saved = await saveResumeAnalysis({
+        userId: user.id,
+        type: "RESUME_ANALYSIS",
+        title: targetRole
+          ? `Resume analysis · ${targetRole}`
+          : "Resume analysis",
+        score: result.overallScore,
+        resume: {
+          title: targetRole ? `Resume · ${targetRole}` : "Resume",
+          content: text,
+        },
+        input: {
+          source: "text",
+          targetRole: targetRole ?? null,
+          resumeCharacters: text.length,
+        },
+        result,
+      });
+      return jsonOk(saved);
+    } finally {
+      releaseAnalysisLock(lockKey);
+    }
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
