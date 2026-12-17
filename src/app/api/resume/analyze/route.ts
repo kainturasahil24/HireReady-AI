@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { analyzeResume } from "@/lib/ai/features/analyze-resume";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import {
@@ -22,10 +26,27 @@ import {
 
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("heavy");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:analyze:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:analyze:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = resumeAnalyzeSchema.safeParse(body.data);
@@ -71,7 +92,8 @@ export async function POST(request: Request) {
       }
 
       const lockKey = `resume:${user.id}:${resume.id}`;
-      if (!tryAcquireAnalysisLock(lockKey)) {
+      const lock = tryAcquireAnalysisLock(lockKey);
+      if (!lock) {
         return jsonError(
           409,
           "ANALYSIS_IN_PROGRESS",
@@ -118,14 +140,15 @@ export async function POST(request: Request) {
         });
         return jsonOk(saved);
       } finally {
-        releaseAnalysisLock(lockKey);
+        releaseAnalysisLock(lock);
       }
     }
 
     /* ---------------- Pasted text flow (resumeText) ---------------- */
     const text = resumeText ?? "";
     const lockKey = `text:${user.id}:${createHash("sha256").update(text).digest("hex")}`;
-    if (!tryAcquireAnalysisLock(lockKey)) {
+    const lock = tryAcquireAnalysisLock(lockKey);
+    if (!lock) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
@@ -155,7 +178,7 @@ export async function POST(request: Request) {
       });
       return jsonOk(saved);
     } finally {
-      releaseAnalysisLock(lockKey);
+      releaseAnalysisLock(lock);
     }
   } catch (error) {
     return handleRouteError(error);

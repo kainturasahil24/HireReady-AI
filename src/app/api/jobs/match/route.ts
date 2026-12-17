@@ -1,21 +1,39 @@
 import { createHash } from "node:crypto";
 import { matchJob } from "@/lib/ai/features/match-job";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { MAX_ANALYSIS_TEXT_CHARS, MIN_PDF_TEXT_CHARS } from "@/lib/resume/constants";
-import {
-  releaseAnalysisLock,
-  tryAcquireAnalysisLock,
-} from "@/lib/server/analysis-lock";
+import { releaseAnalysisLock, tryAcquireAnalysisLock } from "@/lib/server/analysis-lock";
 import { saveResumeAnalysis } from "@/lib/server/results";
 import { getOwnedResume } from "@/lib/server/resumes";
 import { fieldErrorsFrom, jobMatchSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("heavy");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:match:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:match:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = jobMatchSchema.safeParse(body.data);
@@ -65,7 +83,8 @@ export async function POST(request: Request) {
       )
       .digest("hex");
     const lockKey = `job:${user.id}:${fingerprint}`;
-    if (!tryAcquireAnalysisLock(lockKey)) {
+    const lock = tryAcquireAnalysisLock(lockKey);
+    if (!lock) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
@@ -124,7 +143,7 @@ export async function POST(request: Request) {
 
       return jsonOk(saved);
     } finally {
-      releaseAnalysisLock(lockKey);
+      releaseAnalysisLock(lock);
     }
   } catch (error) {
     return handleRouteError(error);

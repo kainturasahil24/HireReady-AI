@@ -3,6 +3,7 @@ import { AiError } from "@/lib/ai/errors";
 import { AuthError } from "@/lib/auth/errors";
 import { PdfError } from "@/lib/resume/errors";
 import type { ApiErrorBody, ApiSuccessBody } from "@/lib/api-types";
+import { BODY_LIMITS, readLimitedBody } from "@/lib/server/body-size";
 
 export function jsonOk<T>(data: T, status = 200): NextResponse<ApiSuccessBody<T>> {
   return NextResponse.json({ ok: true, data }, { status });
@@ -27,9 +28,27 @@ type ReadJsonResult =
   | { ok: true; data: unknown }
   | { ok: false; response: NextResponse<ApiErrorBody> };
 
-export async function readJsonBody(request: Request): Promise<ReadJsonResult> {
+export async function readJsonBody(
+  request: Request,
+  maxBytes: number = BODY_LIMITS.standard,
+): Promise<ReadJsonResult> {
+  const read = await readLimitedBody(request, maxBytes);
+  if (!read.ok) {
+    if (read.reason === "too_large") {
+      return {
+        ok: false,
+        response: jsonError(413, "PAYLOAD_TOO_LARGE", "Request body is too large."),
+      };
+    }
+    return {
+      ok: false,
+      response: jsonError(400, "INVALID_JSON", "Request body must be valid JSON."),
+    };
+  }
+
   try {
-    return { ok: true, data: await request.json() };
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
+    return { ok: true, data: JSON.parse(text) };
   } catch {
     return {
       ok: false,
@@ -58,6 +77,8 @@ export function handleRouteError(error: unknown): NextResponse<ApiErrorBody> {
         return jsonError(503, error.code, error.message);
       case "AI_RATE_LIMITED":
         return jsonError(429, error.code, error.message);
+      case "AI_TIMEOUT":
+        return jsonError(504, error.code, error.message);
       default:
         return jsonError(502, error.code, error.message);
     }

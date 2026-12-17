@@ -1,4 +1,8 @@
 import { startInterview } from "@/lib/ai/features/interview";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import {
@@ -6,7 +10,7 @@ import {
   type InterviewSetup,
 } from "@/lib/server/interviews";
 import { getOwnedResume } from "@/lib/server/resumes";
-import { tryAcquireAnalysisLock, releaseAnalysisLock } from "@/lib/server/analysis-lock";
+import { withAnalysisLock } from "@/lib/server/analysis-lock";
 import { getDb } from "@/lib/db";
 import {
   fieldErrorsFrom,
@@ -16,10 +20,27 @@ import type { InterviewQuestion } from "@/lib/ai/schemas";
 import crypto from "node:crypto";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("heavy");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:interview-start:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:interview-start:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = interviewStartSchema.safeParse(body.data);
@@ -97,16 +118,7 @@ export async function POST(request: Request) {
       .createHash("sha256")
       .update(JSON.stringify({ resumeId, jobDescriptionId, input: parsed.data }))
       .digest("hex")}`;
-    if (!tryAcquireAnalysisLock(lockKey)) {
-      return jsonError(
-        409,
-        "ANALYSIS_IN_PROGRESS",
-        "This interview is already starting. Wait a moment and try again.",
-      );
-    }
-
-    let question: InterviewQuestion;
-    try {
+    const locked = await withAnalysisLock(lockKey, async () => {
       const result = await startInterview({
         resumeText,
         jobDescriptionText,
@@ -115,28 +127,33 @@ export async function POST(request: Request) {
         questionCount: input.questionCount,
         role,
       });
-      question = result.question;
-    } finally {
-      // release after AI call; session creation follows
+      const question: InterviewQuestion = result.question;
+
+      const setup: InterviewSetup = {
+        resumeId,
+        jobDescriptionId,
+        role,
+        level: "mid",
+        focus: "mixed",
+        interviewType: input.interviewType,
+        difficulty: input.difficulty,
+        questionCount: input.questionCount,
+        pendingQuestion: question,
+      };
+
+      const sessionId = await createInterviewSession(user.id, setup);
+      return jsonOk({ question, sessionId, totalQuestions: input.questionCount });
+    });
+
+    if (!locked.acquired) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "This interview is already starting. Wait a moment and try again.",
+      );
     }
 
-    const setup: InterviewSetup = {
-      resumeId,
-      jobDescriptionId,
-      role,
-      level: "mid",
-      focus: "mixed",
-      interviewType: input.interviewType,
-      difficulty: input.difficulty,
-      questionCount: input.questionCount,
-      pendingQuestion: question,
-    };
-
-    const sessionId = await createInterviewSession(user.id, setup);
-
-    releaseAnalysisLock(lockKey);
-
-    return jsonOk({ question, sessionId, totalQuestions: input.questionCount });
+    return locked.value;
   } catch (error) {
     return handleRouteError(error);
   }

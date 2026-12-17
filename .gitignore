@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
 
 # next.js
 /.next/
@@ -44,3 +46,5 @@ next-env.d.ts
 /src/generated/prisma
 # temporary test files
 .tmp-tests/
+# Local test artifacts
+resume_id.txt

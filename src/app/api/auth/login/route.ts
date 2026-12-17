@@ -3,12 +3,34 @@ import { startSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { fieldErrorsFrom, loginSchema } from "@/lib/validations/schemas";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import {
+  getAuthRateLimits,
+  tryConsumeRateLimit,
+} from "@/lib/server/rate-limit";
 
 const INVALID_MESSAGE = "Email or password is incorrect.";
 
 /** POST /api/auth/login – check credentials and start a session. */
 export async function POST(request: Request) {
-  const body = await readJsonBody(request);
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
+
+  const ip = getClientIp(request);
+  const limits = getAuthRateLimits();
+
+  // Per-IP protection runs before the body is parsed so invalid requests
+  // cannot bypass the limiter.
+  const ipCheck = await tryConsumeRateLimit(
+    `login:ip:${ip}`,
+    limits.login.ip.limit,
+    limits.login.ip.windowSeconds,
+  );
+  if (!ipCheck.ok) return ipCheck.response;
+
+  const body = await readJsonBody(request, BODY_LIMITS.auth);
   if (!body.ok) return body.response;
 
   const parsed = loginSchema.safeParse(body.data);
@@ -31,6 +53,14 @@ export async function POST(request: Request) {
   }
 
   const { email, password } = parsed.data;
+
+  // Per-email protection against brute force of a single account.
+  const emailCheck = await tryConsumeRateLimit(
+    `login:email:${email.toLowerCase()}`,
+    limits.login.email.limit,
+    limits.login.email.windowSeconds,
+  );
+  if (!emailCheck.ok) return emailCheck.response;
 
   try {
     const user = await db.user.findUnique({

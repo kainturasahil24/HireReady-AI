@@ -37,6 +37,20 @@ model User {
   acceptedChanges  AcceptedResumeChange[]
   interviewSessions InterviewSession[]
   careerRoadmaps   CareerRoadmap[]
+  sessions         Session[]
+}
+
+/// One server-side login session. The JWT cookie holds the session id;
+/// deleting the row revokes that session without affecting other devices.
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 /// Profile and preferences for one user. The id is the same as the user id.
@@ -186,6 +200,17 @@ model AcceptedResumeChange {
 }
 
 /// A generated career roadmap with its phased plan stored as JSON.
+/// A shared, PostgreSQL-backed rate-limit bucket.
+/// One row per (scope, identifier) key. Expired rows are cleaned up lazily.
+model RateLimit {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
+
 model CareerRoadmap {
   id            String   @id @default(cuid())
   userId        String

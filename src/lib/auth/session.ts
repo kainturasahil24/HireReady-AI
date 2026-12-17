@@ -5,29 +5,12 @@ import {
   SESSION_MAX_AGE,
 } from "@/lib/auth/constants";
 import { signSessionToken, verifySessionToken } from "@/lib/auth/token";
+import {
+  createSessionRecord,
+  deleteSessionRecord,
+  findActiveSessionUser,
+} from "@/lib/auth/session-store";
 import type { AuthUser } from "@/lib/api-types";
-import { getDb } from "@/lib/db";
-
-const userSelect = {
-  id: true,
-  email: true,
-  name: true,
-  createdAt: true,
-} as const;
-
-function toAuthUser(row: {
-  id: string;
-  email: string;
-  name: string | null;
-  createdAt: Date;
-}): AuthUser {
-  return {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    createdAt: row.createdAt.toISOString(),
-  };
-}
 
 function cookieOptions() {
   return {
@@ -39,10 +22,26 @@ function cookieOptions() {
   };
 }
 
-/** Sign a token for the user and write the HTTP-only session cookie. */
+/**
+ * Create a server-side session row, sign its token and write the HttpOnly
+ * cookie. Each call creates a separate session, so multiple devices can
+ * stay signed in independently.
+ */
 export async function startSession(userId: string): Promise<void> {
-  const token = await signSessionToken(userId);
+  let sessionId: string;
+  try {
+    const session = await createSessionRecord(userId, SESSION_MAX_AGE);
+    sessionId = session.sessionId;
+  } catch {
+    throw new AuthError(
+      "SESSION_UNAVAILABLE",
+      "Could not start a session. Try again later.",
+    );
+  }
+
+  const token = await signSessionToken(userId, sessionId);
   if (!token) {
+    await deleteSessionRecord(sessionId, userId).catch(() => {});
     throw new AuthError(
       "AUTH_NOT_CONFIGURED",
       "Authentication is not configured. Set AUTH_SECRET on the server.",
@@ -52,33 +51,47 @@ export async function startSession(userId: string): Promise<void> {
   store.set(SESSION_COOKIE, token, cookieOptions());
 }
 
-/** Remove the session cookie. */
+/**
+ * Revoke the current server-side session and clear the cookie.
+ * Other sessions of the same user are not affected.
+ */
 export async function endSession(): Promise<void> {
   const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+
+  if (token) {
+    const payload = await verifySessionToken(token);
+    if (payload) {
+      try {
+        await deleteSessionRecord(payload.sessionId, payload.userId);
+      } catch {
+        // Do not clear the cookie if the server-side row was not revoked.
+        throw new AuthError(
+          "SESSION_UNAVAILABLE",
+          "Could not sign out. Try again later.",
+        );
+      }
+    }
+  }
+
   store.set(SESSION_COOKIE, "", { ...cookieOptions(), maxAge: 0 });
 }
 
 /**
- * Read the session cookie, verify the token and load the matching user.
- * Returns null when there is no valid session. Never reads passwordHash.
+ * Read the session cookie, verify the token and load the matching active
+ * session and user in one query. Returns null when there is no valid,
+ * unrevoked, unexpired session. Never reads passwordHash.
  */
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const userId = await verifySessionToken(token);
-  if (!userId) return null;
-
-  const db = getDb();
-  if (!db) return null;
+  const payload = await verifySessionToken(token);
+  if (!payload) return null;
 
   try {
-    const row = await db.user.findUnique({
-      where: { id: userId },
-      select: userSelect,
-    });
-    return row ? toAuthUser(row) : null;
+    return await findActiveSessionUser(payload.sessionId, payload.userId);
   } catch (error) {
     console.error("[auth] Could not load the session user:", error);
     return null;

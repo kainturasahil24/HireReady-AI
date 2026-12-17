@@ -94,8 +94,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
               title={
                 error.code === "INVALID_CREDENTIALS"
                   ? "Sign-in failed"
-                  : error.code === "ACCOUNT_EXISTS"
-                    ? "Account already exists"
+                  : error.code === "SIGNUP_FAILED"
+                    ? "Could not create account"
                     : "Request failed"
               }
               message={error.message}

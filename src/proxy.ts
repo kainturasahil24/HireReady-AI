@@ -24,9 +24,9 @@ export default async function proxy(request: NextRequest) {
   if (!needsAuth && !isAuthPage) return NextResponse.next();
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const userId = token ? await verifySessionToken(token) : null;
+  const session = token ? await verifySessionToken(token) : null;
 
-  if (needsAuth && !userId) {
+  if (needsAuth && !session) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     const response = NextResponse.redirect(loginUrl);
@@ -34,7 +34,7 @@ export default async function proxy(request: NextRequest) {
     return response;
   }
 
-  if (isAuthPage && userId) {
+  if (isAuthPage && session) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

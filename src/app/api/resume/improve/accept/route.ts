@@ -6,13 +6,27 @@ import {
   saveAcceptedChange,
 } from "@/lib/server/improvements";
 import { valueAppearsInText } from "@/lib/jobs/skill-matcher";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getClientIp } from "@/lib/server/client-ip";
+import { enforceWriteRateLimit } from "@/lib/server/rate-limit";
 import { acceptImprovementSchema, fieldErrorsFrom } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const limited = await enforceWriteRateLimit(
+      "improve-accept",
+      user.id,
+      getClientIp(request),
+      "write",
+    );
+    if (limited) return limited;
+
+    const body = await readJsonBody(request, BODY_LIMITS.standard);
     if (!body.ok) return body.response;
 
     const parsed = acceptImprovementSchema.safeParse(body.data);

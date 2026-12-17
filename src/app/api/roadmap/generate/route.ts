@@ -1,4 +1,8 @@
 import { buildRoadmap } from "@/lib/ai/features/roadmap";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { saveRoadmap } from "@/lib/server/results";
@@ -7,10 +11,27 @@ import { getDb } from "@/lib/db";
 import { fieldErrorsFrom, roadmapSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("heavy");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:roadmap:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:roadmap:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = roadmapSchema.safeParse(body.data);

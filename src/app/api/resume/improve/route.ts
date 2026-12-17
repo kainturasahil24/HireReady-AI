@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 
 import { improveResume, regenerateImprovement } from "@/lib/ai/features/improve-resume";
 import { requireUser } from "@/lib/auth/session";
@@ -6,7 +10,7 @@ import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { valueAppearsInText } from "@/lib/jobs/skill-matcher";
 import { getOwnedResume } from "@/lib/server/resumes";
 import { saveResumeAnalysis } from "@/lib/server/results";
-import { tryAcquireAnalysisLock, releaseAnalysisLock } from "@/lib/server/analysis-lock";
+import { tryAcquireAnalysisLock, releaseAnalysisLock, type AnalysisLockHandle } from "@/lib/server/analysis-lock";
 import { fieldErrorsFrom, resumeImproveSchema } from "@/lib/validations/schemas";
 import { MIN_PDF_TEXT_CHARS } from "@/lib/resume/constants";
 import type { ImprovementSection } from "@/lib/ai/schemas";
@@ -15,11 +19,28 @@ import type { ImproveTone } from "@/lib/validations/schemas";
 const MAX_ANALYSIS_TEXT_CHARS = 20_000;
 
 export async function POST(request: Request) {
-  let lockKey: string | null = null;
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
+  let lock: AnalysisLockHandle | null = null;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("heavy");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:improve:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:improve:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = resumeImproveSchema.safeParse(body.data);
@@ -72,7 +93,7 @@ export async function POST(request: Request) {
       );
     }
 
-    lockKey = `improve:${user.id}:${createHash("sha256")
+    const lockKey = `improve:${user.id}:${createHash("sha256")
       .update(
         JSON.stringify({
           resumeId: resumeRow?.id ?? null,
@@ -84,7 +105,8 @@ export async function POST(request: Request) {
         }),
       )
       .digest("hex")}`;
-    if (!tryAcquireAnalysisLock(lockKey)) {
+    lock = tryAcquireAnalysisLock(lockKey);
+    if (!lock) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
@@ -156,6 +178,6 @@ export async function POST(request: Request) {
   } catch (error) {
     return handleRouteError(error);
   } finally {
-    if (lockKey) releaseAnalysisLock(lockKey);
+    if (lock) releaseAnalysisLock(lock);
   }
 }

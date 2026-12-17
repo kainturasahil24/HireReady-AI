@@ -1,4 +1,8 @@
 import { finishInterview } from "@/lib/ai/features/interview";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import {
@@ -11,12 +15,30 @@ import { getDb } from "@/lib/db";
 import { fieldErrorsFrom, interviewFinishSchema } from "@/lib/validations/schemas";
 import type { InterviewDifficulty, InterviewType } from "@/lib/validations/schemas";
 import type { InterviewEvaluation, InterviewSessionResult } from "@/lib/ai/schemas";
+import { withAnalysisLock } from "@/lib/server/analysis-lock";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("medium");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:interview-finish:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:interview-finish:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.standard);
     if (!body.ok) return body.response;
 
     const parsed = interviewFinishSchema.safeParse(body.data);
@@ -79,38 +101,54 @@ export async function POST(request: Request) {
       (a) => a.evaluation as InterviewEvaluation,
     );
 
-    const report = await finishInterview({
-      resumeText,
-      jobDescriptionText,
-      interviewType: session.interviewType as InterviewType,
-      difficulty: session.difficulty as InterviewDifficulty,
-      role: session.role,
-      history,
-      evaluations,
+    const lockKey = `interview:finish:${user.id}:${session.id}`;
+    const locked = await withAnalysisLock(lockKey, async () => {
+      const report = await finishInterview({
+        resumeText,
+        jobDescriptionText,
+        interviewType: session.interviewType as InterviewType,
+        difficulty: session.difficulty as InterviewDifficulty,
+        role: session.role,
+        history,
+        evaluations,
+      });
+
+      const averageScore =
+        session.answers.length > 0
+          ? Math.round(
+              session.answers.reduce((sum, a) => sum + a.score, 0) /
+                session.answers.length,
+            )
+          : report.overallScore;
+
+      await completeInterviewSession(user.id, session.id, {
+        averageScore,
+        finalSummary: report.summary,
+        finalReport: report,
+      });
+
+      const updated = await getInterviewSession(user.id, session.id);
+      const result = buildResult(
+        (updated ?? session) as CompletedSession,
+        report,
+      );
+
+      const db = getDb();
+      return jsonOk({
+        result,
+        saved: { id: session.id, saved: Boolean(db) },
+      });
     });
 
-    const averageScore =
-      session.answers.length > 0
-        ? Math.round(
-            session.answers.reduce((sum, a) => sum + a.score, 0) /
-              session.answers.length,
-          )
-        : report.overallScore;
+    if (!locked.acquired) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "This interview is already finishing. Wait a moment and try again.",
+      );
+    }
 
-    await completeInterviewSession(user.id, session.id, {
-      averageScore,
-      finalSummary: report.summary,
-      finalReport: report,
-    });
-
-    const updated = await getInterviewSession(user.id, session.id);
-    const result = buildResult((updated ?? session) as CompletedSession, report);
-
-    const db = getDb();
-    return jsonOk({
-      result,
-      saved: { id: session.id, saved: Boolean(db) },
-    });
+    return locked.value;
   } catch (error) {
     return handleRouteError(error);
   }

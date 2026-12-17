@@ -1,4 +1,8 @@
 import { answerInterviewQuestion } from "@/lib/ai/features/interview";
+import { getClientIp } from "@/lib/server/client-ip";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import {
@@ -13,13 +17,30 @@ import {
   fieldErrorsFrom,
   interviewAnswerSchema,
 } from "@/lib/validations/schemas";
-import { tryAcquireAnalysisLock, releaseAnalysisLock } from "@/lib/server/analysis-lock";
+import { withAnalysisLock } from "@/lib/server/analysis-lock";
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
 
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const limits = getAiRateLimits("medium");
+    const userCheck = await tryConsumeRateLimit(
+      `ai:interview-answer:user:${user.id}`,
+      limits.user.limit,
+      limits.user.windowSeconds,
+    );
+    if (!userCheck.ok) return userCheck.response;
+    const ipCheck = await tryConsumeRateLimit(
+      `ai:interview-answer:ip:${ip}`,
+      limits.ip.limit,
+      limits.ip.windowSeconds,
+    );
+    if (!ipCheck.ok) return ipCheck.response;
+
+    const body = await readJsonBody(request, BODY_LIMITS.standard);
     if (!body.ok) return body.response;
 
     const parsed = interviewAnswerSchema.safeParse(body.data);
@@ -87,17 +108,8 @@ export async function POST(request: Request) {
     }));
 
     const lockKey = `interview:answer:${user.id}:${session.id}:${previousAnswers.length}`;
-    if (!tryAcquireAnalysisLock(lockKey)) {
-      return jsonError(
-        409,
-        "ANALYSIS_IN_PROGRESS",
-        "This answer is already being evaluated. Wait a moment.",
-      );
-    }
-
-    let result;
-    try {
-      result = await answerInterviewQuestion({
+    const locked = await withAnalysisLock(lockKey, async () => {
+      const result = await answerInterviewQuestion({
         resumeText,
         jobDescriptionText,
         interviewType: session.interviewType as InterviewType,
@@ -108,32 +120,39 @@ export async function POST(request: Request) {
         currentQuestion,
         currentAnswer: input.answer,
       });
-    } finally {
-      releaseAnalysisLock(lockKey);
+
+      const isLast = result.nextQuestion === null;
+
+      // Save answer and next question while the lock is still held.
+      await recordInterviewAnswer({
+        userId: user.id,
+        sessionId: session.id,
+        position: previousAnswers.length,
+        question: currentQuestion,
+        answer: input.answer.trim(),
+        score: result.evaluation.score,
+        evaluation: result.evaluation,
+      });
+
+      await setPendingQuestion(user.id, session.id, result.nextQuestion);
+
+      return jsonOk({
+        evaluation: result.evaluation,
+        nextQuestion: result.nextQuestion,
+        finalSummary: result.finalSummary,
+        isLast,
+      });
+    });
+
+    if (!locked.acquired) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "This answer is already being evaluated. Wait a moment.",
+      );
     }
 
-    const isLast = result.nextQuestion === null;
-
-    // Save answer.
-    await recordInterviewAnswer({
-      userId: user.id,
-      sessionId: session.id,
-      position: previousAnswers.length,
-      question: currentQuestion,
-      answer: input.answer.trim(),
-      score: result.evaluation.score,
-      evaluation: result.evaluation,
-    });
-
-    // Update pending question.
-    await setPendingQuestion(user.id, session.id, result.nextQuestion);
-
-    return jsonOk({
-      evaluation: result.evaluation,
-      nextQuestion: result.nextQuestion,
-      finalSummary: result.finalSummary,
-      isLast,
-    });
+    return locked.value;
   } catch (error) {
     return handleRouteError(error);
   }

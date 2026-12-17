@@ -1,6 +1,10 @@
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { getDb } from "@/lib/db";
+import { BODY_LIMITS } from "@/lib/server/body-size";
+import { checkCsrf } from "@/lib/server/csrf";
+import { getClientIp } from "@/lib/server/client-ip";
+import { enforceWriteRateLimit } from "@/lib/server/rate-limit";
 import { z } from "zod";
 
 const progressSchema = z.object({
@@ -9,9 +13,19 @@ const progressSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const csrf = checkCsrf(request);
+  if (csrf) return csrf;
   try {
     const user = await requireUser();
-    const body = await readJsonBody(request);
+
+    const limited = await enforceWriteRateLimit(
+      "roadmap-progress",
+      user.id,
+      getClientIp(request),
+      "write",
+    );
+    if (limited) return limited;
+    const body = await readJsonBody(request, BODY_LIMITS.large);
     if (!body.ok) return body.response;
 
     const parsed = progressSchema.safeParse(body.data);
@@ -32,8 +46,8 @@ export async function POST(request: Request) {
       return jsonError(404, "ROADMAP_NOT_FOUND", "This roadmap was not found.");
     }
 
-    await db.careerRoadmap.update({
-      where: { id: parsed.data.roadmapId },
+    await db.careerRoadmap.updateMany({
+      where: { id: parsed.data.roadmapId, userId: user.id },
       data: { progress: parsed.data.completedTasks },
     });
 
