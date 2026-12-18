@@ -642,7 +642,9 @@ export function MockInterview() {
                         Replay question
                       </Button>
                       {voice.error ? (
-                        <span className="text-xs text-destructive">{voice.error}</span>
+                        <p role="alert" className="w-full text-xs font-medium text-destructive">
+                          {voice.error}
+                        </p>
                       ) : null}
                     </div>
                   ) : (

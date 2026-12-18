@@ -13,11 +13,25 @@ test.afterAll(async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return;
   const client = new Client({ connectionString });
-  await client.connect();
   try {
-    await client.query('DELETE FROM "User" WHERE email = $1', [email]);
+    await client.connect();
+    await client.query('DELETE FROM "public"."User" WHERE email = $1', [email]);
+  } catch (error) {
+    // Report cleanup failures instead of hiding them. Connection resets from
+    // the dev server are benign and are logged but not rethrown.
+    const isConnectionReset =
+      error instanceof Error &&
+      /ECONNRESET|connection reset|Connection terminated/i.test(error.message);
+    if (isConnectionReset) {
+      console.warn("E2E cleanup: connection reset, ignoring.", error.message);
+    } else {
+      console.error("E2E cleanup failed:", error);
+      throw error;
+    }
   } finally {
-    await client.end();
+    await client.end().catch((error) => {
+      console.warn("E2E cleanup: client end failed.", error);
+    });
   }
 });
 
@@ -30,10 +44,15 @@ test("critical browser flows: auth, upload, AI tools, results, logout and login"
 
   // 1. Sign up through the browser.
   await page.goto("/signup");
-  await page.locator("#auth-name").fill("E2E Student");
-  await page.locator("#auth-email").fill(email);
-  await page.locator("#auth-password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  const signupForm = page.locator("form").filter({ hasText: "Create your account" });
+  await expect(signupForm).toBeVisible();
+  await signupForm.locator("#auth-name").waitFor({ state: "visible" });
+  await signupForm.locator("#auth-email").waitFor({ state: "visible" });
+  await signupForm.locator("#auth-password").waitFor({ state: "visible" });
+  await signupForm.locator("#auth-name").fill("E2E Student");
+  await signupForm.locator("#auth-email").fill(email);
+  await signupForm.locator("#auth-password").fill(password);
+  await signupForm.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
@@ -179,11 +198,18 @@ test("critical browser flows: auth, upload, AI tools, results, logout and login"
 
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login/);
+  const loginForm = page.locator("form").filter({ hasText: "Welcome back" });
+  await expect(loginForm).toBeVisible();
+  await loginForm.locator("#auth-email").waitFor({ state: "visible" });
+  await loginForm.locator("#auth-password").waitFor({ state: "visible" });
+  await loginForm.getByRole("button", { name: "Sign in" }).waitFor({ state: "visible" });
+  // Allow React hydration to attach submit handlers in WebKit.
+  await page.waitForTimeout(500);
 
   // 9. Login again and confirm saved data is still present.
-  await page.locator("#auth-email").fill(email);
-  await page.locator("#auth-password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await loginForm.locator("#auth-email").fill(email);
+  await loginForm.locator("#auth-password").fill(password);
+  await loginForm.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 

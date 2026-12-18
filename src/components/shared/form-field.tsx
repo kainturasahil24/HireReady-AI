@@ -19,6 +19,26 @@ export function FormField({
   children: React.ReactNode;
   className?: string;
 }) {
+  const hasError = Boolean(error && error.length > 0);
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = hasError ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+
+  const field = React.isValidElement(children)
+    ? React.cloneElement(
+        children as React.ReactElement<{ "aria-describedby"?: string }>,
+        {
+          "aria-describedby":
+            [
+              (children.props as { "aria-describedby"?: string })["aria-describedby"],
+              describedBy,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined,
+        },
+      )
+    : children;
+
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -28,12 +48,16 @@ export function FormField({
             <span className="ml-1.5 text-xs font-normal text-muted-foreground">optional</span>
           ) : null}
         </label>
-        {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+        {hint ? (
+          <span id={hintId} className="text-xs text-muted-foreground">
+            {hint}
+          </span>
+        ) : null}
       </div>
-      {children}
-      {error && error.length > 0 ? (
-        <p role="alert" className="text-xs font-medium text-destructive">
-          {error[0]}
+      {field}
+      {hasError ? (
+        <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
+          {error?.[0]}
         </p>
       ) : null}
     </div>

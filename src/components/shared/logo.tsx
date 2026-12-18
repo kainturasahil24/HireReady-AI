@@ -15,7 +15,6 @@ export function Logo({
     <Link
       href={href}
       className={cn("group inline-flex items-center gap-2.5 rounded-lg", className)}
-      aria-label="HireReady AI home"
     >
       <span className="relative flex size-9 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 via-indigo-500 to-purple-600 shadow-md shadow-indigo-500/30">
         <svg viewBox="0 0 24 24" className="size-5 text-white" aria-hidden>

@@ -48,3 +48,5 @@ next-env.d.ts
 .tmp-tests/
 # Local test artifacts
 resume_id.txt
+# E2E local certificates (never commit private keys)
+e2e/certs/

@@ -94,7 +94,7 @@ export function ResumeAnalyzer() {
     setPhase("idle");
   };
 
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = (event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragging(false);
     if (busy) return;
@@ -301,20 +301,8 @@ export function ResumeAnalyzer() {
             ) : null}
 
             <div className="space-y-2">
-              <div
-                role="button"
-                tabIndex={busy ? -1 : 0}
-                aria-label="Choose a PDF resume to upload"
-                aria-disabled={busy}
-                onClick={() => {
-                  if (!busy) fileInputRef.current?.click();
-                }}
-                onKeyDown={(event) => {
-                  if (!busy && (event.key === "Enter" || event.key === " ")) {
-                    event.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
+              <label
+                htmlFor="resume-file"
                 onDragOver={(event) => {
                   event.preventDefault();
                   if (!busy) setDragging(true);
@@ -322,7 +310,7 @@ export function ResumeAnalyzer() {
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
                 className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center outline-none transition-colors focus-within:ring-2 focus-within:ring-ring",
                   dragging
                     ? "border-primary bg-primary/5"
                     : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/40",
@@ -330,16 +318,16 @@ export function ResumeAnalyzer() {
                   fileError && "border-destructive/50",
                 )}
               >
-                <div className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary/10 to-accent/15">
+                <span className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary/10 to-accent/15">
                   <CloudUpload className="size-5 text-primary" aria-hidden />
-                </div>
-                <p className="text-sm font-semibold">
+                </span>
+                <span className="text-sm font-semibold">
                   {dragging ? "Drop your PDF here" : "Drag and drop your PDF here"}
-                </p>
-                <p className="text-xs text-muted-foreground">or click to browse</p>
-                <p className="text-[11px] text-muted-foreground">
+                </span>
+                <span className="text-xs text-muted-foreground">or click to browse</span>
+                <span className="text-[11px] text-muted-foreground">
                   PDF only · up to {MAX_PDF_LABEL} · {MAX_PDF_PAGES} pages
-                </p>
+                </span>
                 <input
                   ref={fileInputRef}
                   id="resume-file"
@@ -347,15 +335,16 @@ export function ResumeAnalyzer() {
                   accept="application/pdf,.pdf"
                   className="sr-only"
                   disabled={busy}
+                  aria-describedby={fileError ? "resume-file-error" : undefined}
                   onChange={(event) => {
                     const chosen = event.target.files?.[0];
                     if (chosen) selectFile(chosen);
                     event.target.value = "";
                   }}
                 />
-              </div>
+              </label>
               {fileError ? (
-                <p role="alert" className="text-xs font-medium text-destructive">
+                <p id="resume-file-error" role="alert" className="text-xs font-medium text-destructive">
                   {fileError}
                 </p>
               ) : null}

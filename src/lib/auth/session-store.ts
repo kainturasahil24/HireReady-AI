@@ -14,6 +14,7 @@ const userSelect = {
   email: true,
   name: true,
   createdAt: true,
+  emailVerifiedAt: true,
 } as const;
 
 function toAuthUser(row: {
@@ -21,12 +22,14 @@ function toAuthUser(row: {
   email: string;
   name: string | null;
   createdAt: Date;
+  emailVerifiedAt: Date | null;
 }): AuthUser {
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     createdAt: row.createdAt.toISOString(),
+    emailVerifiedAt: row.emailVerifiedAt ? row.emailVerifiedAt.toISOString() : null,
   };
 }
 

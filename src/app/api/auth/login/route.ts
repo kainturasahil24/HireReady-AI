@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   try {
     const user = await db.user.findUnique({
       where: { email },
-      select: { id: true, email: true, name: true, createdAt: true, passwordHash: true },
+      select: { id: true, email: true, name: true, createdAt: true, emailVerifiedAt: true, passwordHash: true },
     });
 
     if (!user) {
@@ -88,6 +88,7 @@ export async function POST(request: Request) {
         email: user.email,
         name: user.name,
         createdAt: user.createdAt.toISOString(),
+        emailVerifiedAt: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
       },
     });
   } catch (error) {

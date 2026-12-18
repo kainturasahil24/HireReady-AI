@@ -51,3 +51,32 @@ export function getAuthSecret(): string | undefined {
 export function isAuthConfigured(): boolean {
   return Boolean(getAuthSecret());
 }
+
+/** Email provider name (e.g. "resend"). Optional; defaults to "resend". */
+export function getEmailProviderName(): string | undefined {
+  const value = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
+  return value ? value : undefined;
+}
+
+/** Email provider API key. Never exposed to the client. */
+export function getEmailApiKey(): string | undefined {
+  const value = process.env.EMAIL_API_KEY?.trim();
+  return value ? value : undefined;
+}
+
+/** Sender address for outgoing email. */
+export function getEmailFrom(): string | undefined {
+  const value = process.env.EMAIL_FROM?.trim();
+  return value ? value : undefined;
+}
+
+/** Base URL used to build verification and reset links. */
+export function getAppUrl(): string {
+  const value = process.env.APP_URL?.trim();
+  if (value) return value.replace(/\/$/, "");
+  return "http://localhost:3000";
+}
+
+export function isEmailConfigured(): boolean {
+  return Boolean(getEmailApiKey() && getEmailFrom());
+}

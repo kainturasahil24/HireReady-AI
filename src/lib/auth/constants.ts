@@ -9,4 +9,4 @@ export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 export const PROTECTED_PREFIXES = ["/dashboard"];
 
 /** Pages that a signed-in user does not need to see. */
-export const AUTH_PAGES = ["/login", "/signup"];
+export const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];

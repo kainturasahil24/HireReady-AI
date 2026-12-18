@@ -41,7 +41,7 @@ class PostgresRateLimitStore implements RateLimitStore {
     const rows = await db.$queryRaw<
       { count: number; expiresAt: Date }[]
     >`
-      INSERT INTO "RateLimit" ("key", "count", "windowStart", "expiresAt")
+      INSERT INTO "public"."RateLimit" ("key", "count", "windowStart", "expiresAt")
       VALUES (${key}, 1, NOW(), NOW() + ${windowSeconds}::int * INTERVAL '1 second')
       ON CONFLICT ("key") DO UPDATE SET
         "count" = CASE
@@ -74,7 +74,7 @@ class PostgresRateLimitStore implements RateLimitStore {
 
     // Lazy, probabilistic cleanup so the table cannot grow without bounds.
     if (Math.random() < 0.01) {
-      db.$executeRaw`DELETE FROM "RateLimit" WHERE "expiresAt" < NOW()`.catch(
+      db.$executeRaw`DELETE FROM "public"."RateLimit" WHERE "expiresAt" < NOW()`.catch(
         () => {},
       );
     }
@@ -202,6 +202,34 @@ export function getAuthRateLimits() {
       ip: {
         limit: envInt("RATE_LIMIT_SIGNUP_IP_MAX", 5),
         windowSeconds: envInt("RATE_LIMIT_SIGNUP_IP_WINDOW_SECONDS", 900),
+      },
+    },
+    forgotPassword: {
+      ip: {
+        limit: envInt("RATE_LIMIT_FORGOT_PASSWORD_IP_MAX", 5),
+        windowSeconds: envInt("RATE_LIMIT_FORGOT_PASSWORD_IP_WINDOW_SECONDS", 900),
+      },
+    },
+    resetPassword: {
+      ip: {
+        limit: envInt("RATE_LIMIT_RESET_PASSWORD_IP_MAX", 10),
+        windowSeconds: envInt("RATE_LIMIT_RESET_PASSWORD_IP_WINDOW_SECONDS", 900),
+      },
+    },
+    verifyEmail: {
+      ip: {
+        limit: envInt("RATE_LIMIT_VERIFY_EMAIL_IP_MAX", 20),
+        windowSeconds: envInt("RATE_LIMIT_VERIFY_EMAIL_IP_WINDOW_SECONDS", 900),
+      },
+    },
+    resendVerification: {
+      ip: {
+        limit: envInt("RATE_LIMIT_RESEND_VERIFICATION_IP_MAX", 10),
+        windowSeconds: envInt("RATE_LIMIT_RESEND_VERIFICATION_IP_WINDOW_SECONDS", 900),
+      },
+      user: {
+        limit: envInt("RATE_LIMIT_RESEND_VERIFICATION_USER_MAX", 5),
+        windowSeconds: envInt("RATE_LIMIT_RESEND_VERIFICATION_USER_WINDOW_SECONDS", 900),
       },
     },
   };

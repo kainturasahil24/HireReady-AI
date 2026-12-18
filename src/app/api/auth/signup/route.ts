@@ -73,11 +73,11 @@ export async function POST(request: Request) {
       return signupFailed();
     }
 
-    const user = await db.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: { email, name: name ?? null, passwordHash },
-        select: { id: true, email: true, name: true, createdAt: true },
-      });
+          const user = await db.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: { email, name: name ?? null, passwordHash },
+          select: { id: true, email: true, name: true, createdAt: true, emailVerifiedAt: true },
+        });
       await tx.userSettings.create({
         data: {
           id: created.id,
@@ -97,6 +97,7 @@ export async function POST(request: Request) {
           email: user.email,
           name: user.name,
           createdAt: user.createdAt.toISOString(),
+          emailVerifiedAt: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
         },
       },
       201,

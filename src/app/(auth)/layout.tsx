@@ -9,16 +9,16 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         aria-hidden
       />
 
-      <div className="relative w-full max-w-md">
+      <main className="relative w-full max-w-md">
         <div className="flex justify-center">
           <Logo variant="dark" />
         </div>
         <div className="mt-7">{children}</div>
-      </div>
+      </main>
 
-      <p className="relative mt-8 text-center text-xs text-white/50">
+      <footer className="relative mt-8 text-center text-xs text-white/50">
         © 2026 HireReady AI · AI output is a draft. Review it before you use it.
-      </p>
+      </footer>
     </div>
   );
 }

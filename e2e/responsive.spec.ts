@@ -10,11 +10,23 @@ test.afterAll(async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return;
   const client = new Client({ connectionString });
-  await client.connect();
   try {
-    await client.query('DELETE FROM "User" WHERE email = $1', [email]);
+    await client.connect();
+    await client.query('DELETE FROM "public"."User" WHERE email = $1', [email]);
+  } catch (error) {
+    const isConnectionReset =
+      error instanceof Error &&
+      /ECONNRESET|connection reset|Connection terminated/i.test(error.message);
+    if (isConnectionReset) {
+      console.warn("E2E cleanup: connection reset, ignoring.", error.message);
+    } else {
+      console.error("E2E cleanup failed:", error);
+      throw error;
+    }
   } finally {
-    await client.end();
+    await client.end().catch((error) => {
+      console.warn("E2E cleanup: client end failed.", error);
+    });
   }
 });
 
@@ -23,6 +35,8 @@ test("mobile viewport: signup, dashboard and settings render", async ({ page }) 
   await page.locator("#auth-name").fill("Mobile Student");
   await page.locator("#auth-email").fill(email);
   await page.locator("#auth-password").fill(password);
+  // WebKit needs a brief moment for hydration before submit.
+  await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();

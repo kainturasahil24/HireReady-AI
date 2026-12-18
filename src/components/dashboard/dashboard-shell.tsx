@@ -26,6 +26,7 @@ function TopbarTitle() {
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const menuButtonRef = React.useRef<HTMLButtonElement>(null);
 
   return (
     <div className="min-h-screen bg-background">
@@ -36,7 +37,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile sidebar */}
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            menuButtonRef.current?.focus();
+          }}
+        >
           <DialogTitle className="sr-only">Dashboard navigation</DialogTitle>
           <div className="h-full bg-navy-900">
             <SidebarNav onNavigate={() => setMobileOpen(false)} />
@@ -47,6 +54,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <Button
+            ref={menuButtonRef}
             variant="ghost"
             size="icon"
             className="lg:hidden"

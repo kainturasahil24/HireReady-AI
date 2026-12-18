@@ -28,6 +28,7 @@ model User {
   email            String             @unique
   name             String?
   passwordHash     String
+  emailVerifiedAt  DateTime?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   settings         UserSettings?
@@ -38,6 +39,8 @@ model User {
   interviewSessions InterviewSession[]
   careerRoadmaps   CareerRoadmap[]
   sessions         Session[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
 }
 
 /// One server-side login session. The JWT cookie holds the session id;
@@ -48,6 +51,38 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// A single-use, expiring token for email verification.
+/// Only the SHA-256 hash of the token is stored; the raw token is sent
+/// by email and never persisted.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  usedAt    DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// A single-use, expiring token for password reset.
+/// Only the SHA-256 hash of the token is stored; the raw token is sent
+/// by email and never persisted.
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  usedAt    DateTime?
 
   @@index([userId])
   @@index([expiresAt])

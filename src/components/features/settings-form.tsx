@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, RefreshCw, Save, ServerCog, UserRound, XCircle } from "lucide-react";
+import { CheckCircle2, Mail, RefreshCw, Save, ServerCog, UserRound, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -109,6 +109,10 @@ export function SettingsForm() {
     null,
   );
 
+  const [emailVerifiedAt, setEmailVerifiedAt] = React.useState<string | null>(null);
+  const [resending, setResending] = React.useState(false);
+  const [resendMessage, setResendMessage] = React.useState<string | null>(null);
+
   const loadSettings = React.useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -116,6 +120,12 @@ export function SettingsForm() {
       const result = await apiFetch<{ settings: Settings | null }>("/api/settings");
       setSavedSettings(result.settings);
       setForm(formFromSettings(result.settings));
+      try {
+        const me = await apiFetch<{ user: { emailVerifiedAt: string | null } }>("/api/auth/me");
+        setEmailVerifiedAt(me.user.emailVerifiedAt);
+      } catch {
+        // ignore
+      }
     } catch (caught) {
       setLoadError({
         message: errorMessage(caught),
@@ -137,6 +147,12 @@ export function SettingsForm() {
           setStatus(null);
           setStatusError(errorMessage(caught));
         }
+      }
+      try {
+        const me = await apiFetch<{ user: { emailVerifiedAt: string | null } }>("/api/auth/me");
+        if (active) setEmailVerifiedAt(me.user.emailVerifiedAt);
+      } catch {
+        // Ignore; verification status is optional.
       }
       try {
         const result = await apiFetch<{ settings: Settings | null }>("/api/settings");
@@ -198,6 +214,26 @@ export function SettingsForm() {
     setForm(formFromSettings(savedSettings));
     setFieldErrors({});
     setSaveError(null);
+  };
+
+  const resendVerification = async () => {
+    setResendMessage(null);
+    setResending(true);
+    try {
+      const result = await apiFetch<{ sent: boolean; error?: string }>(
+        "/api/auth/resend-verification",
+        { method: "POST" },
+      );
+      if (result.sent) {
+        setResendMessage("Verification email sent. Check your inbox.");
+      } else {
+        setResendMessage(result.error ?? "Could not send verification email.");
+      }
+    } catch (caught) {
+      setResendMessage(errorMessage(caught));
+    } finally {
+      setResending(false);
+    }
   };
 
   const deleteAccount = async (event: React.FormEvent) => {
@@ -469,6 +505,43 @@ export function SettingsForm() {
                   </code>
                 </div>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Mail className="size-[18px] text-primary" aria-hidden />
+              Email verification
+            </CardTitle>
+            <CardDescription>
+              Verify your email to secure your account.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {emailVerifiedAt ? (
+              <Alert variant="info" title="Verified">
+                Your email was verified on {new Date(emailVerifiedAt).toLocaleString("en")}.
+              </Alert>
+            ) : (
+              <>
+                <Alert variant="warning" title="Not verified">
+                  Your email is not verified yet.
+                </Alert>
+                {resendMessage ? (
+                  <p className="text-sm text-muted-foreground">{resendMessage}</p>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="accent"
+                  loading={resending}
+                  onClick={() => void resendVerification()}
+                  disabled={resending}
+                >
+                  {resending ? "Sending…" : "Resend verification email"}
+                </Button>
+              </>
             )}
           </CardContent>
         </Card>

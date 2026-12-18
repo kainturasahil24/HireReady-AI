@@ -78,7 +78,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     <Card className="border-white/12 bg-white shadow-2xl">
       <form onSubmit={(event) => void submit(event)} noValidate>
         <CardHeader>
-          <CardTitle className="text-xl">
+          <CardTitle as="h1" className="text-xl">
             {isSignup ? "Create your account" : "Welcome back"}
           </CardTitle>
           <CardDescription>
@@ -155,7 +155,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
               We store only a one-way hash of your password. We never show it on any
               screen or send it back to the browser.
             </Alert>
-          ) : null}
+          ) : (
+            <p className="text-right text-sm">
+              <Link href="/forgot-password" className="font-semibold text-primary hover:underline">
+                Forgot password?
+              </Link>
+            </p>
+          )}
         </CardContent>
 
         <CardFooter className="flex flex-col gap-3 sm:flex-row sm:items-center">

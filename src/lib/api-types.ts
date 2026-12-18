@@ -21,6 +21,7 @@ export type AuthUser = {
   email: string;
   name: string | null;
   createdAt: string;
+  emailVerifiedAt: string | null;
 };
 
 export type AcceptImprovementResponse = {

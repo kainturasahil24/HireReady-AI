@@ -155,12 +155,82 @@ function aiErrorForCategory(category: GeminiErrorCategory): AiError {
   return new AiError(spec[category].code, spec[category].message);
 }
 
+const MAX_NESTED_VALUES = 5;
+const MAX_NESTED_VALUE_LENGTH = 100;
+const REASON_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const DOMAIN_PATTERN = /^[a-z0-9.-]+$/i;
+const STATUS_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * Extract only allowlisted, structured error fields from a provider error.
+ * Raw messages, bodies, headers, metadata and secrets are never read.
+ */
+export function readGeminiErrorMetadata(error: unknown): {
+  errorStatus?: string;
+  errorReasons?: string[];
+  errorDomains?: string[];
+} {
+  const result: {
+    errorStatus?: string;
+    errorReasons?: string[];
+    errorDomains?: string[];
+  } = {};
+
+  if (!error || typeof error !== "object") return result;
+
+  const record = error as Record<string, unknown>;
+  const candidates: unknown[] = [];
+  if (record.error && typeof record.error === "object") {
+    candidates.push(record.error);
+    const inner = (record.error as Record<string, unknown>).error;
+    if (inner && typeof inner === "object") candidates.push(inner);
+  }
+  candidates.push(record);
+
+  const reasons = new Set<string>();
+  const domains = new Set<string>();
+  let errorStatus: string | undefined;
+
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== "object") continue;
+    const c = candidate as Record<string, unknown>;
+    if (typeof c.status === "string" && !errorStatus) {
+      const value = c.status.slice(0, MAX_NESTED_VALUE_LENGTH);
+      if (STATUS_PATTERN.test(value)) errorStatus = value;
+    }
+    if (Array.isArray(c.details)) {
+      for (const item of c.details) {
+        if (!item || typeof item !== "object") continue;
+        const d = item as Record<string, unknown>;
+        if (typeof d.reason === "string") {
+          const value = d.reason.slice(0, MAX_NESTED_VALUE_LENGTH);
+          if (REASON_PATTERN.test(value) && reasons.size < MAX_NESTED_VALUES) {
+            reasons.add(value);
+          }
+        }
+        if (typeof d.domain === "string") {
+          const value = d.domain.slice(0, MAX_NESTED_VALUE_LENGTH);
+          if (DOMAIN_PATTERN.test(value) && domains.size < MAX_NESTED_VALUES) {
+            domains.add(value);
+          }
+        }
+      }
+    }
+  }
+
+  if (errorStatus) result.errorStatus = errorStatus;
+  if (reasons.size > 0) result.errorReasons = [...reasons];
+  if (domains.size > 0) result.errorDomains = [...domains];
+  return result;
+}
+
 function logGeminiFailure(
   category: GeminiErrorCategory,
   error: unknown,
   timeoutMs: number,
   durationMs: number,
 ): void {
+  const nested = readGeminiErrorMetadata(error);
   // Log metadata only. Never log the prompt, provider message, request
   // headers, API key or any user content.
   console.error("[gemini] request failed", {
@@ -168,6 +238,9 @@ function logGeminiFailure(
     status: readStatus(error),
     errorName: readName(error),
     errorCode: readCode(error),
+    errorStatus: nested.errorStatus,
+    errorReasons: nested.errorReasons,
+    errorDomains: nested.errorDomains,
     timeoutMs,
     durationMs,
   });
