@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import type { InterviewEvaluation } from "@/lib/validations/schemas";
 import type { InterviewQuestion } from "@/lib/ai/schemas";
 
@@ -45,7 +46,7 @@ export async function createInterviewSession(
     });
     return row.id;
   } catch (error) {
-    console.error("[interview] Could not create session:", error);
+    console.error("[interview] Could not create session:", safeErrorMetadata(error));
     return null;
   }
 }
@@ -137,7 +138,7 @@ export async function recordInterviewAnswer(
     });
     return { id: input.sessionId, saved: true };
   } catch (error) {
-    console.error("[interview] Could not save answer:", error);
+    console.error("[interview] Could not save answer:", safeErrorMetadata(error));
     return { id: input.sessionId, saved: false };
   }
 }
@@ -160,7 +161,7 @@ export async function setPendingQuestion(
       },
     });
   } catch (error) {
-    console.error("[interview] Could not set pending question:", error);
+    console.error("[interview] Could not set pending question:", safeErrorMetadata(error));
   }
 }
 
@@ -255,7 +256,7 @@ export async function completeInterviewSession(
     }
     return true;
   } catch (error) {
-    console.error("[interview] Could not complete session:", error);
+    console.error("[interview] Could not complete session:", safeErrorMetadata(error));
     return false;
   }
 }

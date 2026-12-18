@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { AuthError } from "@/lib/auth/errors";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import {
   SESSION_COOKIE,
   SESSION_MAX_AGE,
@@ -93,7 +94,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   try {
     return await findActiveSessionUser(payload.sessionId, payload.userId);
   } catch (error) {
-    console.error("[auth] Could not load the session user:", error);
+    console.error("[auth] Could not load the session user:", safeErrorMetadata(error));
     return null;
   }
 }

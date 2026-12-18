@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, RefreshCw, Save, ServerCog, UserRound, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -89,6 +90,7 @@ function StatusRow({
 }
 
 export function SettingsForm() {
+  const router = useRouter();
   const [status, setStatus] = React.useState<SystemStatus | null>(null);
   const [statusError, setStatusError] = React.useState<string | null>(null);
 
@@ -99,6 +101,13 @@ export function SettingsForm() {
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [saveError, setSaveError] = React.useState<{ message: string; code?: string } | null>(null);
   const [saving, setSaving] = React.useState(false);
+
+  const [deletePassword, setDeletePassword] = React.useState("");
+  const [deleteConfirm, setDeleteConfirm] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState<{ message: string; code?: string } | null>(
+    null,
+  );
 
   const loadSettings = React.useCallback(async () => {
     setLoading(true);
@@ -189,6 +198,32 @@ export function SettingsForm() {
     setForm(formFromSettings(savedSettings));
     setFieldErrors({});
     setSaveError(null);
+  };
+
+  const deleteAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!deleteConfirm) {
+      setDeleteError({ message: "Confirm that you understand this cannot be undone." });
+      return;
+    }
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      await apiFetch("/api/settings", {
+        method: "DELETE",
+        body: { password: deletePassword },
+      });
+      toast.success("Account deleted");
+      router.push("/login");
+      router.refresh();
+    } catch (caught) {
+      setDeleteError({
+        message: errorMessage(caught),
+        code: caught instanceof ApiRequestError ? caught.code : undefined,
+      });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -445,6 +480,56 @@ export function SettingsForm() {
               Your resumes, analysis results, interview sessions and roadmaps are
               private to your account. Sign out from the top bar to switch accounts.
             </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-destructive/40">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              Delete account
+            </CardTitle>
+            <CardDescription>
+              This permanently deletes your account and all saved data. This action
+              cannot be undone.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={(event) => void deleteAccount(event)} className="space-y-4">
+              {deleteError ? (
+                <Alert variant="destructive" title="Account was not deleted">
+                  {deleteError.message}
+                </Alert>
+              ) : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="delete-password">Password</Label>
+                <Input
+                  id="delete-password"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(event) => setDeletePassword(event.target.value)}
+                  autoComplete="current-password"
+                />
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirm}
+                  onChange={(event) => setDeleteConfirm(event.target.checked)}
+                  className="mt-1"
+                />
+                <span>
+                  I understand this will permanently delete my account and data.
+                </span>
+              </label>
+              <Button
+                type="submit"
+                variant="destructive"
+                loading={deleting}
+                disabled={deleting || !deletePassword || !deleteConfirm}
+              >
+                {deleting ? "Deleting…" : "Delete my account"}
+              </Button>
+            </form>
           </CardContent>
         </Card>
 

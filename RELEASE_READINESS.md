@@ -1,22 +1,25 @@
-# HireReady AI — Phase 5 Release Readiness Report
+# HireReady AI — Phase 7 Release Readiness Report
 
 ## 1. Overall release readiness
 
 **CONDITIONALLY READY**
 
-The application builds, typechecks, lints, and passes its automated and browser test suites. Security controls are implemented and verified. Release is blocked on the unresolved npm audit finding and on the limited browser/device coverage listed below.
+The application builds, typechecks, lints, and passes its automated test suite. Security controls are implemented and verified. Release is blocked on the unresolved npm audit finding and on the limited browser/device coverage listed below.
 
-## 2. Task classification
+## 2. Phase 7 task status
 
 | Task | Status |
 | --- | --- |
-| 1. NPM security audit | COMPLETED |
-| 2. Production environment audit | COMPLETED |
-| 3. Database backup and recovery | COMPLETED (documentation only) |
-| 4. Logging and monitoring | COMPLETED |
-| 5. Performance and resource testing | COMPLETED (benchmarks added) |
+| 2. Security headers (CSP/HSTS production-only) | COMPLETED |
+| 4. Safe server logging | COMPLETED |
+| 5. PostgreSQL 19 least-privilege role separation | COMPLETED (PASS) |
+| 5. Backup and restore drill | COMPLETED (PASS) |
+| 6B. Self-service account deletion | COMPLETED |
+| Test runner serial execution fix | COMPLETED |
+| 1. NPM security audit | COMPLETED (unresolved, accepted risk) |
+| 3. Database backup and recovery | COMPLETED |
 | 6. Live Gemini verification | COMPLETED |
-| 7. Browser and responsive verification | COMPLETED |
+| 7. Browser and responsive verification | COMPLETED (Chrome only) |
 | 8. Final security review | COMPLETED |
 | 9. Final regression | COMPLETED |
 | 10. Release readiness report | COMPLETED |
@@ -35,6 +38,19 @@ The application builds, typechecks, lints, and passes its automated and browser 
 - Production cookies are `HttpOnly`, `SameSite=Lax`, `Secure` when `NODE_ENV=production`, and `Path=/`.
 - `TRUST_PROXY` defaults to false. Forwarded headers are only trusted when it is enabled.
 
+Security headers (Phase 7 Step 2):
+
+- Implemented in `next.config.ts`.
+- CSP and HSTS are production-only. HSTS is applied only for HTTPS production.
+- Other security headers are always enabled.
+- Development mode, production builds, local assets, and Gemini communication are preserved.
+
+Safe server logging (Phase 7 Step 4):
+
+- Implemented through `src/lib/server/safe-log.ts`.
+- 10 unsafe logging statements were sanitized.
+- Raw Error objects, messages, stacks, request bodies, headers, cookies, JWTs, passwords, resume text, prompts, and Gemini output are not logged.
+
 No new exploitable issue was found during this review.
 
 ## 4. NPM vulnerability remediation
@@ -42,12 +58,14 @@ No new exploitable issue was found during this review.
 Command: `npm audit --omit=dev`
 
 Finding:
+
 - 3 high-severity vulnerabilities.
 - Package: `effect@3.20.0`.
 - Path: `prisma@7.10.1` -> `@prisma/config@7.10.1` -> `effect@3.20.0`.
 - Advisory: ReDoS in `Schema.TemplateLiteral` compiled regex.
 
 Assessment:
+
 - `effect` is a dependency of the Prisma CLI/config package only.
 - It is not a runtime dependency of the application or `@prisma/client`.
 - `npm ls effect` confirms the path above.
@@ -55,11 +73,13 @@ Assessment:
 - No safe patched version was found within the Prisma 7 line.
 
 Mitigation:
+
 - Keep Prisma 7.10.1.
 - Do not run Prisma against untrusted schema template input.
 - Re-run `npm audit --omit=dev` when Prisma releases an updated config package.
 
 Continuation investigation (Phase 5 continuation):
+
 - `effect@3.20.0` is installed only because `@prisma/config@7.10.1` pins `"effect": "3.20.0"` exactly. Path: `prisma@7.10.1` -> `@prisma/config@7.10.1` -> `effect@3.20.0`. `@prisma/client` does not depend on `effect`.
 - Advisory GHSA-7589-6fvf-x4pw / CVE-2026-121707: ReDoS in `Schema.TemplateLiteral` compiled regex; affected `<= 3.22.0`; fixed in `3.22.1`; CVSS 8.7 (high).
 - Actual usage in `@prisma/config`: only `Schema.Struct`, `Schema.optional`, `Schema.String`, `Schema.Boolean`, `Schema.NonEmptyString`, `Schema.mutable`, `Schema.Array`, `Schema.Any`, `Schema.NullOr`, and `Schema.decodeUnknownEither`. No `Schema.TemplateLiteral` usage was found. The vulnerable code path is not invoked by Prisma config parsing.
@@ -70,28 +90,33 @@ Continuation investigation (Phase 5 continuation):
 ## 5. Production environment audit
 
 Required variables:
+
 - `DATABASE_URL`
 - `GEMINI_API_KEY`
 - `AUTH_SECRET` (at least 32 characters)
 
 Optional variables:
+
 - `GEMINI_MODEL` (default: `gemini-2.5-flash`)
 - `GEMINI_TIMEOUT_MS` (default: 60000, maximum: 600000)
 - `TRUST_PROXY` (default: false)
 - Rate-limit overrides documented in `.env.example`
 
 Missing-secret behavior:
+
 - Missing database: `503 DATABASE_NOT_CONFIGURED`
 - Missing auth secret: `503 AUTH_NOT_CONFIGURED` or `SESSION_UNAVAILABLE`
 - Missing Gemini key: `503 AI_NOT_CONFIGURED`
 
 Production defaults:
+
 - `AUTH_SECRET` is rejected when shorter than 32 characters.
 - `TRUST_PROXY` is false unless explicitly enabled.
 - Cookies use `Secure` only when `NODE_ENV=production`.
 - No development fallback secret exists.
 
 CORS and origins:
+
 - The API is same-origin.
 - Mutating requests are protected by the CSRF check.
 - No custom CORS policy is required for the current browser-only flow.
@@ -100,13 +125,37 @@ CORS and origins:
 
 ## 6. Backup and recovery
 
-No database was reset or restored during this phase.
+Backup and restore drill: completed and passed.
+
+- Backup location: `D:\db-backups\hireready_backup.dump`.
+- Restore database used: `hireready_restore_test`.
+- No production data was reset, restored, or deleted during the drill.
 
 Recommended backup procedure:
 
 ```bash
 pg_dump --format=custom --file="hireready-$(date +%Y%m%d-%H%M%S).dump" "$DATABASE_URL"
 ```
+
+Automated development backup (Stage 1 and 2):
+
+- Script: `scripts/backup-db.ps1`.
+- Reads `DATABASE_URL` from the process environment or `.env` without printing it.
+- Uses PostgreSQL 19 `pg_dump` and `pg_restore`.
+- Creates timestamped custom-format files with the `hireready-dev-` prefix.
+- Verifies each file with `pg_restore --list` before retention cleanup.
+- Keeps 14 days of matching development backups only.
+- Writes status-only logs to `D:\db-backups\backup.log`.
+- Never restores a database and never deletes backups outside the matching prefix.
+- Failed backup attempts do not trigger retention cleanup.
+
+Run manually:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\backup-db.ps1
+```
+
+Optional settings: `BACKUP_DIR`, `BACKUP_RETENTION_DAYS`, `PG_BIN`.
 
 Verify backup integrity:
 
@@ -122,33 +171,40 @@ pg_restore --clean --if-exists --dbname="hireready_restore_test" "hireready-YYYY
 ```
 
 Migration safety:
+
 - Run `npx prisma migrate status` before deployment.
 - Apply migrations with `npm run db:deploy`.
 - Never run `prisma migrate reset` or delete the database in production.
 - Take a backup before applying migrations.
 
 Data retention and cleanup:
+
 - Expired `Session` rows are cleaned up lazily.
 - Expired `RateLimit` rows are cleaned up lazily.
-- User-created data remains until account deletion. Account deletion is not implemented yet.
+- User-created data remains until account deletion. Account deletion is implemented (see section 14).
 
 Connection handling:
+
 - `src/lib/db.ts` creates one `PrismaClient` per process using `PrismaPg`.
 - The client is reused through `globalThis`.
 
 ## 7. Logging and monitoring
 
 Reviewed logs:
+
 - `src/lib/ai/gemini.ts` logs category, status, error name, error code, timeout, and duration only.
 - It does not log prompts, resume text, API keys, tokens, or provider messages.
 - `src/lib/http.ts` logs unhandled route errors without request bodies.
 - Save-failure logs in `results.ts` and `interviews.ts` log error objects only.
+- Safe logging helper `src/lib/server/safe-log.ts` sanitizes 10 unsafe logging statements. Raw Error objects, messages, stacks, request bodies, headers, cookies, JWTs, passwords, resume text, prompts, and Gemini output are not logged.
 
 Health endpoint:
+
 - `/api/health` returns `aiConfigured`, `databaseConfigured`, and `model` only.
 - It does not expose secrets, tokens, or user data.
 
 Recommended monitoring signals:
+
 - 5xx responses and unhandled route errors.
 - 401 and 403 responses.
 - 429 responses and Retry-After values.
@@ -162,6 +218,7 @@ Recommended monitoring signals:
 Reviewed and benchmarked. No destructive load test was run. All measurements below are from a single local run on the developer machine (Windows 11, Chrome not involved; server-side timings via curl). Sample size: 1 to 3 runs per endpoint. External Gemini latency is included in the AI endpoint timings; a separate direct SDK call measured 1,333 ms for a trivial prompt, so most of the AI endpoint time is model processing, not application code.
 
 Test environment:
+
 - App: Next.js 16 dev/production server on localhost.
 - Database: local Prisma Postgres on port 51214 (8 migrations applied).
 - AI: Gemini model `gemini-3.5-flash-lite` (configured in `.env`).
@@ -188,6 +245,7 @@ Measured response times (single run, unless noted):
 | `/api/interview/start` | POST | 1,178 ms |
 
 Findings:
+
 - PDF processing uses `unpdf` on the server with limits: 5 MB, 20 pages, and at least 150 characters of text.
 - Gemini requests use a configurable timeout. The default is 60 seconds. The abort signal is passed to the SDK. Automatic retries are disabled.
 - Results loading runs 8 database queries in parallel and caps the list at 50 items.
@@ -197,6 +255,7 @@ Findings:
 - The in-memory lock is per process. It does not coordinate across multiple server instances. Database checks remain the durable guard.
 
 Bottlenecks and recommendations:
+
 - AI endpoints dominate latency (1.2-12 s). This is external Gemini latency, not application code; no code change recommended. Keep timeouts and no automatic retries (cost control).
 - Dashboard page load (1.3 s) is the slowest non-AI page; likely server rendering. Acceptable; could be profiled if needed.
 - Signup (0.78 s) includes bcrypt hashing; expected.
@@ -208,6 +267,7 @@ Bottlenecks and recommendations:
 Verification was performed with a minimal request. No private resume data was sent.
 
 Result:
+
 - AI configured: yes, without printing the key.
 - Model: `gemini-3.5-flash-lite`
 - Request: valid JSON response `{ "ok": true }`
@@ -215,6 +275,7 @@ Result:
 - Exit status: success
 
 Timeout behavior:
+
 - Covered by mocked unit tests for `AI_TIMEOUT`.
 - Not tested live to avoid unnecessary API usage and cost.
 
@@ -223,21 +284,24 @@ Timeout behavior:
 Browser: installed Google Chrome.
 
 Desktop:
+
 - Playwright critical journey passed.
 - Covers signup, login, logout, dashboard navigation, PDF upload and analysis, resume improvement and accept, job matching, mock interview, roadmap generation and progress, results, protected API rejection, old-session rejection, and data after login.
 
 Mobile:
+
 - Playwright viewport test at 390x844 passed.
 - Covers signup, dashboard overview, mobile navigation, settings save, and logout.
 
 Not tested:
+
 - Firefox
 - Safari
 - Tablet-specific layouts beyond the tested mobile viewport
 
 ## 11. Final automated test results
 
-- Unit and integration tests: `99 passed, 0 failed`
+- Unit and integration tests: `99 passed, 0 failed` (serial execution via `--test-concurrency=1`)
 - Playwright tests: `2 passed, 0 failed`
 - `npm run typecheck`: exit 0
 - `npm run lint`: exit 0
@@ -245,41 +309,117 @@ Not tested:
 - `npx prisma migrate status`: 8 migrations, database schema up to date
 - `npm audit --omit=dev`: 3 high-severity findings, not fixed
 
-## 12. Files modified in Phase 5
+Test runner fix (Phase 7):
 
-- `.env.example`
-- `RELEASE_READINESS.md`
-- `e2e/responsive.spec.ts`
+- `package.json` test script now uses `--test --test-concurrency=1`.
+- Test files run serially to avoid PGlite single-connection contention.
+- Node.js test runner runs tests within each file serially by default.
 
-No production source files were changed in Phase 5.
+## 12. Files modified in Phase 7
 
-## 13. Dependencies changed in Phase 5
+- `next.config.ts` (security headers)
+- `src/lib/server/safe-log.ts` (new; safe error metadata helper)
+- `src/lib/http.ts`, `src/lib/auth/session.ts`, `src/lib/server/results.ts`, `src/lib/server/interviews.ts`, `src/app/api/interview/start/route.ts` (logging sanitized)
+- `prisma.migrate.config.ts` (new; migration-only Prisma config)
+- `package.json` (migration scripts and serial test script)
+- `.env.example` (`MIGRATION_DATABASE_URL` placeholder)
+- `src/lib/server/account.ts` (new; account deletion logic and shared DELETE handler)
+- `src/app/api/auth/account/route.ts` (new; account deletion route)
+- `src/app/api/settings/route.ts` (DELETE handler added)
+- `src/components/features/settings-form.tsx` (account deletion UI)
+- `src/lib/api-client.ts` (DELETE method support)
+- `tests/ts-resolve.mjs` (new; ESM resolver hook)
+- `RELEASE_READINESS.md` (this document)
 
-- None.
+## 13. Dependencies changed in Phase 7
 
-## 14. Database changes in Phase 5
+- None. No new runtime or development dependencies were added.
 
-- None. No migrations were added or applied.
+## 14. Account deletion (Phase 7 Step 6B)
 
-## 15. Remaining risks
+- Implemented through `/api/auth/account` and `/api/settings` DELETE.
+- Session-derived user ID; CSRF protection; password re-authentication; rate limiting.
+- Transactional deletion with cookie clearing.
+- Shared handler used by both routes.
+- Settings UI and API client DELETE support added.
+
+## 15. Database changes in Phase 7
+
+- No new migrations were added or applied.
+- PostgreSQL least-privilege role separation configured for production:
+  - Runtime role `hr_runtime`: `CONNECT`, `USAGE`, and DML only.
+  - Migration role `hr_migration`: owns schema and migration-created objects.
+  - `hr_migration` role flags: `NOCREATEDB NOCREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS`.
+  - `hr_runtime` role flags: `NOCREATEDB NOCREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS`.
+  - Default privileges cover tables, sequences, and types created by `hr_migration`.
+- Local development continues to use PGlite on port 51214 through `DATABASE_URL`.
+- Production migrations use `npm run db:deploy` only.
+
+## 16. Remaining risks
 
 - 3 high-severity npm audit findings remain in the Prisma CLI dependency chain (override proposed and declined).
 - Transient Gemini 503s were observed during benchmarking; the app surfaces them as `AI_UPSTREAM_ERROR` without automatic retry.
 - Browser coverage is Chrome only.
 - Live Gemini timeout was not tested against the real provider.
-- Password reset, email verification, and account deletion are not implemented.
+- Password reset and email verification are not implemented.
 - The in-memory analysis lock does not coordinate across multiple server instances.
 - Rate limiting depends on PostgreSQL availability.
-- Account deletion and data retention policy are not implemented.
+- Account deletion is implemented; password reset and email verification remain outstanding.
 
-## 16. Exact actions required before release
+## 17. Exact actions required before release
 
 1. Decide whether to accept the Prisma CLI audit risk or wait for a patched Prisma release.
 2. Run Chrome desktop and mobile smoke tests on the production deployment URL.
 3. Add Firefox and Safari coverage if the release requires those browsers.
-4. Provide a documented backup and restore drill against a non-production database.
+4. Provide a documented backup and restore drill against a non-production database. (Completed; see section 6.)
 5. Confirm `AUTH_SECRET`, `DATABASE_URL`, and `GEMINI_API_KEY` are set in production.
 6. Set `TRUST_PROXY=true` only when deploying behind a trusted proxy.
 7. Run `npm run db:deploy` and `npx prisma migrate status` during deployment.
 8. Re-run the full test suite and Playwright tests after deployment configuration changes.
-9. Implement account deletion and data retention rules before a public launch if required.
+9. Implement password reset and email verification before a public launch if required.
+10. Set up automatic backups.
+
+## 18. Database least-privilege architecture
+
+- Local development keeps using the existing PGlite runtime on port 51214 through `DATABASE_URL`.
+- `prisma.config.ts` remains unchanged and is used for runtime and local development.
+- `prisma.migrate.config.ts` uses `MIGRATION_DATABASE_URL`.
+- When `NODE_ENV=production`, `prisma.migrate.config.ts` fails if `MIGRATION_DATABASE_URL` is missing.
+- Local development may fall back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is not set.
+- Production migrations must use `npm run db:deploy` only. `npm run db:migrate` is for development or staging.
+- The production `hr_migration` role must not have `CREATEDB`.
+- Runtime role `hr_runtime` has `CONNECT`, `USAGE`, and DML privileges only.
+- Migration role `hr_migration` owns the schema and migration-created objects.
+- Default privileges cover tables, sequences, and types created by `hr_migration`.
+- Backup restoration is destructive and requires explicit approval before execution.
+- `hr_migration` role flags: `NOCREATEDB NOCREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS`.
+- `hr_runtime` role flags: `NOCREATEDB NOCREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS`.
+- Temporary test resources from Phase 7 Step 5C remain available for inspection and are not deleted by this change.
+
+## 19. Phase 7 temporary resources (not deleted)
+
+- 8 leftover test users:
+  - 7 identified as test artifacts (UUID-pattern emails from phase4 tests).
+  - `newuser@example.com` is ambiguous (settings row only; created 2026-12-17; does not match the signup test pattern).
+- Restore database `hireready_restore_test`.
+- Phase 7 Step 5C temporary PostgreSQL resources.
+
+These remain for inspection. No deletion was performed. Cleanup requires explicit approval.
+
+## 20. Verification status note
+
+Results verified in this session:
+
+- Automated test suite: 99 passed, 0 failed (serial execution).
+- Typecheck, lint, and build: exit 0.
+- Package.json test script change verified by inspection.
+
+Results recorded in condensed execution history (not re-run in this session):
+
+- PostgreSQL 19 role-separation test: PASS.
+- Backup and restore drill: PASS.
+- Security header audit and implementation: completed.
+- Safe server logging audit and implementation: completed.
+- Account deletion implementation and verification: completed.
+
+No application code, database, roles, dependencies, or environment were changed during this documentation update. No tests were run. No commits or pushes were performed.

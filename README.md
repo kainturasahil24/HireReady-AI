@@ -81,6 +81,30 @@ Note: `prisma dev` (local Prisma Postgres) can fail shadow-database checks with
 for `20261216120000_auth_and_domain_models` and
 `20261216190000_resume_upload_metadata`.
 
+## Database backups
+
+The project includes a Windows PowerShell backup script at `scripts/backup-db.ps1`.
+It reads `DATABASE_URL` from the process environment or `.env`, creates a
+timestamped custom-format dump, verifies it with `pg_restore --list`, keeps 14
+days of matching development backups, and writes status-only logs to
+`D:\db-backups\backup.log`. It never restores a database and never prints secrets.
+
+Run it manually:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\backup-db.ps1
+```
+
+Optional settings (in `.env` or the process environment):
+
+- `BACKUP_DIR` (default `D:\db-backups`)
+- `BACKUP_RETENTION_DAYS` (default `14`)
+- `PG_BIN` (default `C:\Program Files\PostgreSQL\19\bin`)
+
+Development backups use the `hireready-dev-` prefix. Production backups should use
+a different prefix and connection string and should run against the production
+database only.
+
 ## Folder structure
 
 ```

@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { InterviewSessionResult } from "@/lib/ai/schemas";
 import { getDb } from "@/lib/db";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import type {
   AnalysisDetail,
   AnalysisSummary,
@@ -104,7 +105,7 @@ export async function saveResumeAnalysis<T>(
 
     return { id: row.id, saved: true, result: entry.result };
   } catch (error) {
-    console.error("[results] Could not save resume analysis:", error);
+    console.error("[results] Could not save resume analysis:", safeErrorMetadata(error));
     return { id: null, saved: false, result: entry.result };
   }
 }
@@ -145,7 +146,7 @@ export async function saveRoadmap<T>(
     });
     return { id: row.id, saved: true, result: entry.result };
   } catch (error) {
-    console.error("[results] Could not save career roadmap:", error);
+    console.error("[results] Could not save career roadmap:", safeErrorMetadata(error));
     return { id: null, saved: false, result: entry.result };
   }
 }

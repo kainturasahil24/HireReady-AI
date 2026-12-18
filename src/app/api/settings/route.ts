@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { getSettings, saveSettings } from "@/lib/server/settings";
+import { handleAccountDeletion } from "@/lib/server/account";
 import { BODY_LIMITS } from "@/lib/server/body-size";
 import { checkCsrf } from "@/lib/server/csrf";
 import { getClientIp } from "@/lib/server/client-ip";
@@ -51,4 +52,8 @@ export async function PUT(request: Request) {
   } catch (error) {
     return handleRouteError(error);
   }
+}
+
+export async function DELETE(request: Request) {
+  return handleAccountDeletion(request);
 }

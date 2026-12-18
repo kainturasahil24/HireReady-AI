@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node --env-file=.env --experimental-strip-types --experimental-test-module-mocks --loader ./tests/ts-resolve.mjs --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
+    "db:migrate": "prisma migrate dev --config=prisma.migrate.config.ts",
+    "db:deploy": "prisma migrate deploy --config=prisma.migrate.config.ts",
+    "db:migrate:status": "prisma migrate status --config=prisma.migrate.config.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {

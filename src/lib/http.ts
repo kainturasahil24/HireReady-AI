@@ -4,6 +4,7 @@ import { AuthError } from "@/lib/auth/errors";
 import { PdfError } from "@/lib/resume/errors";
 import type { ApiErrorBody, ApiSuccessBody } from "@/lib/api-types";
 import { BODY_LIMITS, readLimitedBody } from "@/lib/server/body-size";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 
 export function jsonOk<T>(data: T, status = 200): NextResponse<ApiSuccessBody<T>> {
   return NextResponse.json({ ok: true, data }, { status });
@@ -84,7 +85,7 @@ export function handleRouteError(error: unknown): NextResponse<ApiErrorBody> {
     }
   }
 
-  console.error("[api] Unhandled route error:", error);
+  console.error("[api] Unhandled route error:", safeErrorMetadata(error));
   const message = error instanceof Error ? error.message : "";
   if (/Database is not configured/i.test(message)) {
     return jsonError(

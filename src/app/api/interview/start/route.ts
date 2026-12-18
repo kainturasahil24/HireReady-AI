@@ -12,6 +12,7 @@ import {
 import { getOwnedResume } from "@/lib/server/resumes";
 import { withAnalysisLock } from "@/lib/server/analysis-lock";
 import { getDb } from "@/lib/db";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import {
   fieldErrorsFrom,
   interviewStartSchema,
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
           });
           resumeId = row.id;
         } catch (error) {
-          console.error("[interview] Could not save pasted resume:", error);
+          console.error("[interview] Could not save pasted resume:", safeErrorMetadata(error));
         }
       }
     }
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
           });
           jobDescriptionId = row.id;
         } catch (error) {
-          console.error("[interview] Could not save job description:", error);
+          console.error("[interview] Could not save job description:", safeErrorMetadata(error));
         }
       }
     }
