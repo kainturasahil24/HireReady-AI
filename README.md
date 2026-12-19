@@ -31,6 +31,11 @@ cp .env.example .env.local
 #    GEMINI_API_KEY - from https://aistudio.google.com/apikey
 #    GEMINI_MODEL   - optional, default gemini-2.5-flash
 #    AUTH_SECRET    - at least 32 random characters (session cookie signing)
+#    MIGRATION_DATABASE_URL - production migration connection (required in production)
+#    APP_URL        - public HTTPS origin in production (password reset and verification links)
+#    GEMINI_API_KEY - optional: enables AI features
+#    EMAIL_*        - optional: Resend API key, verified sender address
+#    EMAIL_*        - Resend API key, verified sender address, optional provider name
 
 # Generate a secret on Windows Git Bash, macOS or Linux:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -493,8 +498,6 @@ Each answer is scored 0 to 100 using: technical correctness 40%, explanation 25%
 
 ## What is not included yet
 
-- Password reset, email verification and account deletion
-- Rate limiting on login and signup (add this before a public launch)
 - Skill matching uses a fixed alias list and whole-term text checks. A synonym that is not in the list can be reported as missing.
 - OCR for scanned PDFs (they return `PDF_NO_TEXT`)
 - PDF password removal (encrypted PDFs return `PDF_PASSWORD_PROTECTED`)
