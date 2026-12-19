@@ -6,10 +6,13 @@ import { checkCsrf } from "@/lib/server/csrf";
 import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
-import { MAX_ANALYSIS_TEXT_CHARS, MIN_PDF_TEXT_CHARS } from "@/lib/resume/constants";
+import {
+  MAX_ANALYSIS_TEXT_CHARS,
+  MIN_EXTRACTED_TEXT_CHARS,
+} from "@/lib/resume/constants";
 import { releaseAnalysisLock, tryAcquireAnalysisLock } from "@/lib/server/analysis-lock";
 import { saveResumeAnalysis } from "@/lib/server/results";
-import { getOwnedResume } from "@/lib/server/resumes";
+import { getOwnedResume, resumeSourceFormat } from "@/lib/server/resumes";
 import { fieldErrorsFrom, jobMatchSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
@@ -58,10 +61,10 @@ export async function POST(request: Request) {
         return jsonError(
           404,
           "RESUME_NOT_FOUND",
-          "Resume not found. Upload the PDF again and retry.",
+          "Resume not found. Upload the resume again and retry.",
         );
       }
-      if (resumeRow.content.length < MIN_PDF_TEXT_CHARS) {
+      if (resumeRow.content.length < MIN_EXTRACTED_TEXT_CHARS) {
         return jsonError(
           422,
           "RESUME_TEXT_TOO_SHORT",
@@ -124,7 +127,7 @@ export async function POST(request: Request) {
           content: jobDescription,
         },
         input: {
-          source: resumeRow ? "pdf" : "text",
+          source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
           resumeId: resumeRow?.id ?? null,
           fileName: resumeRow?.fileName ?? null,
           jobTitle: jobTitle ?? null,

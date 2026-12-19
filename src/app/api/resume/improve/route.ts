@@ -8,15 +8,16 @@ import { improveResume, regenerateImprovement } from "@/lib/ai/features/improve-
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { valueAppearsInText } from "@/lib/jobs/skill-matcher";
-import { getOwnedResume } from "@/lib/server/resumes";
+import { getOwnedResume, resumeSourceFormat } from "@/lib/server/resumes";
 import { saveResumeAnalysis } from "@/lib/server/results";
 import { tryAcquireAnalysisLock, releaseAnalysisLock, type AnalysisLockHandle } from "@/lib/server/analysis-lock";
 import { fieldErrorsFrom, resumeImproveSchema } from "@/lib/validations/schemas";
-import { MIN_PDF_TEXT_CHARS } from "@/lib/resume/constants";
+import {
+  MAX_ANALYSIS_TEXT_CHARS,
+  MIN_EXTRACTED_TEXT_CHARS,
+} from "@/lib/resume/constants";
 import type { ImprovementSection } from "@/lib/ai/schemas";
 import type { ImproveTone } from "@/lib/validations/schemas";
-
-const MAX_ANALYSIS_TEXT_CHARS = 20_000;
 
 export async function POST(request: Request) {
   const csrf = checkCsrf(request);
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
           "Resume not found. Upload a resume first.",
         );
       }
-      if (row.content.trim().length < MIN_PDF_TEXT_CHARS) {
+      if (row.content.trim().length < MIN_EXTRACTED_TEXT_CHARS) {
         return jsonError(
           422,
           "RESUME_TEXT_TOO_SHORT",
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
     }
 
     const resumeContent = fullResumeText.slice(0, MAX_ANALYSIS_TEXT_CHARS);
-    if (resumeContent.trim().length < MIN_PDF_TEXT_CHARS) {
+    if (resumeContent.trim().length < MIN_EXTRACTED_TEXT_CHARS) {
       return jsonError(
         422,
         "RESUME_TEXT_TOO_SHORT",
@@ -160,7 +161,7 @@ export async function POST(request: Request) {
             },
           }),
       input: {
-        source: resumeRow ? "pdf" : "text",
+        source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
         resumeId: resumeRow?.id ?? null,
         fileName: resumeRow?.fileName ?? null,
         tone,

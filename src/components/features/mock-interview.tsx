@@ -355,7 +355,7 @@ export function MockInterview() {
                       size="sm"
                       onClick={() => setUsePaste(false)}
                     >
-                      Uploaded PDF
+                      Uploaded resume
                     </Button>
                     <Button
                       type="button"

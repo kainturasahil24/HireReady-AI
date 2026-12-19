@@ -1,6 +1,7 @@
 import { extractText, getDocumentProxy } from "unpdf";
-import { MAX_PDF_BYTES, MAX_PDF_LABEL, MAX_PDF_PAGES, MIN_PDF_TEXT_CHARS, PDF_MIME_TYPE } from "@/lib/resume/constants";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, MAX_UPLOAD_PAGES, MIN_EXTRACTED_TEXT_CHARS, PDF_MIME_TYPE } from "@/lib/resume/constants";
 import { PdfError } from "@/lib/resume/errors";
+import type { ExtractedResume } from "@/lib/resume/types";
 
 /**
  * Server-side PDF validation and text extraction.
@@ -15,11 +16,11 @@ type PdfFileInfo = {
 
 /** Check the declared MIME type and file size before reading the bytes. */
 export function assertPdfFile(file: PdfFileInfo): void {
-  if (file.size > MAX_PDF_BYTES) {
+  if (file.size > MAX_UPLOAD_BYTES) {
     throw new PdfError(
       "FILE_TOO_LARGE",
       413,
-      `The PDF is too large. The maximum size is ${MAX_PDF_LABEL}.`,
+      `The PDF is too large. The maximum size is ${MAX_UPLOAD_LABEL}.`,
     );
   }
   if (!Number.isFinite(file.size) || file.size <= 0) {
@@ -47,20 +48,20 @@ export function assertPdfSignature(bytes: Uint8Array): void {
 }
 
 /** Clean a user file name for display and storage. */
-export function cleanFileName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? "resume.pdf";
+export function cleanFileName(name: string, fallback = "resume.pdf"): string {
+  const base = name.split(/[\\/]/).pop() ?? fallback;
   // Remove control characters and keep a safe length.
   const cleaned = base
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 200);
-  return cleaned || "resume.pdf";
+  return cleaned || fallback;
 }
 
-/** Build a readable resume title from the PDF file name. */
+/** Build a readable resume title from a document file name. */
 export function titleFromFileName(fileName: string): string {
   const title = cleanFileName(fileName)
-    .replace(/\.pdf$/i, "")
+    .replace(/\.(pdf|docx)$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -118,7 +119,7 @@ function mapPdfError(error: unknown): PdfError {
  */
 export async function extractResumeText(
   bytes: Uint8Array,
-): Promise<{ text: string; pageCount: number }> {
+): Promise<ExtractedResume> {
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   try {
     pdf = await getDocumentProxy(bytes, { verbosity: 0 });
@@ -127,18 +128,18 @@ export async function extractResumeText(
   }
 
   try {
-    if (pdf.numPages > MAX_PDF_PAGES) {
+    if (pdf.numPages > MAX_UPLOAD_PAGES) {
       throw new PdfError(
         "PDF_TOO_MANY_PAGES",
         422,
-        `This PDF has more than ${MAX_PDF_PAGES} pages. Upload a resume with ${MAX_PDF_PAGES} pages or fewer.`,
+        `This PDF has more than ${MAX_UPLOAD_PAGES} pages. Upload a resume with ${MAX_UPLOAD_PAGES} pages or fewer.`,
       );
     }
 
     const extracted = await extractText(pdf, { mergePages: true });
     const text = normalizeExtractedText(String(extracted.text ?? ""));
 
-    if (text.length < MIN_PDF_TEXT_CHARS) {
+    if (text.length < MIN_EXTRACTED_TEXT_CHARS) {
       throw new PdfError(
         "PDF_NO_TEXT",
         422,

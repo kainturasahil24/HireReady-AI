@@ -2,6 +2,7 @@ import type { ResumeAnalysisResult } from "@/lib/ai/schemas";
 import { resumeAnalysisResultSchema } from "@/lib/ai/schemas";
 import { getDb } from "@/lib/db";
 import type { ResumeListItem, UploadedResume } from "@/lib/api-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/lib/resume/constants";
 
 function requireDb() {
   const db = getDb();
@@ -20,7 +21,7 @@ export type UploadResumeInput = {
   pageCount: number;
 };
 
-/** Save an uploaded PDF's metadata and extracted text for one user. */
+/** Save an uploaded PDF or DOCX resume's metadata and extracted text. */
 export async function saveUploadedResume(
   entry: UploadResumeInput,
 ): Promise<UploadedResume> {
@@ -54,7 +55,7 @@ export async function saveUploadedResume(
   };
 }
 
-/** List the uploaded PDF resumes of one user, newest first. */
+/** List the uploaded PDF or DOCX resumes of one user, newest first. */
 export async function listUploadedResumes(userId: string): Promise<ResumeListItem[]> {
   const db = requireDb();
   const rows = await db.resume.findMany({
@@ -96,9 +97,27 @@ export async function getOwnedResume(userId: string, resumeId: string) {
       content: true,
       fileName: true,
       fileSize: true,
+      mimeType: true,
       pageCount: true,
     },
   });
+}
+
+export type ResumeSourceFormat = "pdf" | "docx";
+
+/**
+ * Read the stored resume format. Historical rows without a MIME type fall back
+ * to the file name, then to "pdf" to preserve earlier behavior.
+ */
+export function resumeSourceFormat(resume: {
+  mimeType?: string | null;
+  fileName?: string | null;
+}): ResumeSourceFormat {
+  const mime = resume.mimeType?.toLowerCase().split(";")[0].trim();
+  if (mime === DOCX_MIME_TYPE) return "docx";
+  if (mime === PDF_MIME_TYPE) return "pdf";
+  if (resume.fileName?.toLowerCase().endsWith(".docx")) return "docx";
+  return "pdf";
 }
 
 /**

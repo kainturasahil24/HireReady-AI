@@ -38,7 +38,7 @@ type SaveResumeAnalysisInput<T> = {
   type: ResumeAnalysisKind;
   title: string;
   score: number | null;
-  /** Link the analysis to an existing, owned resume (uploaded PDF flow). */
+  /** Link the analysis to an existing, owned resume (uploaded resume flow). */
   resumeId?: string;
   /** Create a new resume row with this analysis (pasted text flow). */
   resume?: { title: string; content: string };

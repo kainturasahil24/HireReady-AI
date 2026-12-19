@@ -13,6 +13,7 @@ This repository contains the **project foundation**: landing page, dashboard lay
 - Zod for request and AI output validation
 - Gemini API (`@google/genai`) — server side only
 - `unpdf` (PDF.js) for PDF text extraction — server side only
+- `yauzl` and `mammoth` for DOCX archive checks and text extraction — server side only
 - `bcryptjs` for password hashing, `jose` for signed session tokens
 - Recharts for charts
 
@@ -145,8 +146,8 @@ src/
       auth/login/route.ts    POST check credentials + start session
       auth/logout/route.ts   POST clear session cookie
       auth/me/route.ts       GET signed-in user
-      resumes/route.ts       GET list uploaded PDF resumes (own records only)
-      resume/upload/route.ts  POST PDF upload, validation, text extraction
+      resumes/route.ts       GET list uploaded PDF and DOCX resumes (own records only)
+      resume/upload/route.ts  POST PDF or DOCX upload, validation, text extraction
       resume/analyze/route.ts POST analyze uploaded resume or pasted text
       resume/improve/route.ts
       jobs/match/route.ts    POST deterministic skill check + AI relevance
@@ -181,9 +182,11 @@ src/
       errors.ts              Typed AI errors
       features/              One prompt module per workflow
     resume/
-      constants.ts           Shared PDF limits (5 MB, 20 pages, 150 min chars)
-      errors.ts              Typed PDF errors mapped to safe API responses
+      constants.ts           Shared upload limits (5 MB, 20 pages, 150 min chars)
+      errors.ts              Typed PDF and DOCX errors mapped to safe API responses
       pdf.ts                 MIME, signature, size and text extraction (unpdf)
+      docx.ts                DOCX archive checks and text extraction (yauzl, mammoth)
+      types.ts               Shared extracted resume result type
       ats-score.ts           Transparent HireReady ATS heuristic (v1)
     jobs/
       constants.ts           Skill weights and match formula constants
@@ -242,15 +245,19 @@ Full source: `prisma/schema.prisma`, SQL: `prisma/migrations/`.
 8. In the browser developer tools (Network tab), open `/api/auth/me` and `/api/results`. Confirm the JSON has no `passwordHash`. Confirm the `hireready_session` cookie has `HttpOnly`.
 9. In the terminal, call `curl -i http://localhost:3000/api/results` without a cookie. You should get `401 UNAUTHENTICATED`.
 
-## Resume Analyzer (PDF upload)
+## Resume Analyzer (PDF and DOCX upload)
 
 Workflow: `/dashboard/resume-analyzer` → `POST /api/resume/upload` → `POST /api/resume/analyze`.
 
 ### Upload rules
 
+The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.docx` file with MIME type `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. The MIME type and the file extension must match. Both formats have a file size limit of 1 byte to 5 MB.
+
+**PDF files**
+
 | Check | Rule | Error |
 | --- | --- | --- |
-| MIME type | must be `application/pdf` | 415 `UNSUPPORTED_FILE_TYPE` |
+| MIME type and extension | must be `application/pdf` and end in `.pdf` | 415 `UNSUPPORTED_FILE_TYPE` |
 | File signature | first 5 bytes must be `%PDF-` | 422 `INVALID_PDF` |
 | Size | 1 byte to 5 MB | 413 `FILE_TOO_LARGE`, 422 `PDF_EMPTY` |
 | Pages | 20 or fewer | 422 `PDF_TOO_MANY_PAGES` |
@@ -258,12 +265,25 @@ Workflow: `/dashboard/resume-analyzer` → `POST /api/resume/upload` → `POST /
 | Corrupt file | unreadable PDF | 422 `PDF_CORRUPTED` |
 | Text | at least 150 characters of selectable text | 422 `PDF_NO_TEXT` (for example a scanned image PDF) |
 
-`unpdf` (PDF.js) extracts the text layer on the server. Only the file name, size, MIME type, page count and extracted text are saved in `Resume`. The original PDF bytes are not saved.
+**DOCX files**
+
+| Check | Rule | Error |
+| --- | --- | --- |
+| MIME type and extension | must be `application/vnd.openxmlformats-officedocument.wordprocessingml.document` and end in `.docx` | 415 `UNSUPPORTED_FILE_TYPE` |
+| File signature | ZIP signature; encrypted Office files are refused | 422 `INVALID_DOCX`, 422 `DOCX_ENCRYPTED` |
+| Size | 1 byte to 5 MB | 413 `FILE_TOO_LARGE`, 422 `DOCX_EMPTY` |
+| Archive entries | 512 entries or fewer | 422 `DOCX_TOO_MANY_ENTRIES` |
+| Decompressed size | 50 MB or less in total | 413 `DOCX_TOO_LARGE_UNCOMPRESSED` |
+| Main document | `word/document.xml` is required | 422 `DOCX_MISSING_DOCUMENT` |
+| Corrupt file | unreadable or damaged DOCX | 422 `DOCX_CORRUPTED` |
+| Text | at least 150 characters of text | 422 `DOCX_NO_TEXT` |
+
+`unpdf` (PDF.js) extracts the PDF text layer on the server. `yauzl` checks the DOCX archive before `mammoth` extracts the DOCX text. No OCR is used. Scanned image PDFs still return `PDF_NO_TEXT`. Only the file name, size, MIME type, page count and extracted text are saved in `Resume`. DOCX uploads save a page count of `0`, and the UI hides the page label for them. The original PDF or DOCX bytes are not saved.
 
 ### API
 
 - `POST /api/resume/upload` — multipart form data with a field named `file`. Needs a signed-in user. Returns `{ resumeId, title, fileName, fileSize, pageCount, extractedChars }` with status 201.
-- `POST /api/resume/analyze` — JSON `{ resumeId, targetRole? }` for an uploaded PDF, or `{ resumeText, targetRole? }` for pasted text. Needs a signed-in user.
+- `POST /api/resume/analyze` — JSON `{ resumeId, targetRole? }` for an uploaded PDF or DOCX resume, or `{ resumeText, targetRole? }` for pasted text. Needs a signed-in user.
   - `resumeId` must belong to the signed-in user. Otherwise the route returns 404 `RESUME_NOT_FOUND`.
   - **Duplicate requests:** if this resume already has a `RESUME_ANALYSIS` row, the route returns the saved result with `duplicate: true` and does not call Gemini again. Two requests at the same time for the same resume get 409 `ANALYSIS_IN_PROGRESS` from an in-process lock.
   - The AI output is validated with Zod (`aiResumeAnalysisSchema`). The final result is validated again with `resumeAnalysisResultSchema` before it is saved in `ResumeAnalysis.result`.
@@ -290,12 +310,12 @@ The ATS score is computed on the server by `src/lib/resume/ats-score.ts`. It is 
 
 1. Set `GEMINI_API_KEY` in `.env`, then run `npm run dev`.
 2. Sign in and open `/dashboard/resume-analyzer`.
-3. Drop a text-based PDF resume on the upload area, or click it to browse. Wrong file types and files over 5 MB are rejected before upload.
+3. Drop a text-based PDF or DOCX resume on the upload area, or click it to browse. Wrong file types and files over 5 MB are rejected before upload.
 4. Optional: add a target role, then click **Upload & analyze**. The progress bar shows the upload. A loading panel shows while Gemini runs.
 5. Check the result: ATS estimate with the criteria breakdown, candidate summary, skills, strengths, weaknesses, formatting and content suggestions, education, work experience and projects.
 6. Open **Results** and open the saved item. It shows the same view.
-7. Click **Upload & analyze** again with the same PDF. The saved analysis returns and Gemini is not called again.
-8. Try an invalid file: a `.txt` renamed to `.pdf`, an empty file, a damaged PDF, or a scanned image PDF. Each one shows a clear error message and a retry hint. No analysis is saved.
+7. Click **Upload & analyze** again with the same PDF or DOCX. The saved analysis returns and Gemini is not called again.
+8. Try an invalid file: a `.txt` renamed to `.pdf`, an empty file, a damaged PDF, a scanned image PDF, or a damaged DOCX. Each one shows a clear error message and a retry hint. No analysis is saved.
 9. Try an anonymous upload (`curl -X POST http://localhost:3000/api/resume/upload`). It returns 401 `UNAUTHENTICATED`.
 
 Command-line check of the upload route (replace the cookie and file path):
@@ -311,7 +331,7 @@ Workflow: `/dashboard/job-matcher` → `GET /api/resumes` → `POST /api/jobs/ma
 
 ### User flow
 
-1. Pick one of your uploaded PDF resumes from the list.
+1. Pick one of your uploaded resumes from the list.
 2. Paste a job description (80 to 15,000 characters).
 3. Optional: enter the job title and company name. They are used in the saved result title.
 4. Click **Analyze Match**.
@@ -319,9 +339,9 @@ Workflow: `/dashboard/job-matcher` → `GET /api/resumes` → `POST /api/jobs/ma
 
 ### API
 
-- `GET /api/resumes` — list the signed-in user's uploaded PDF resumes, newest first. Returns `401 UNAUTHENTICATED` without a session. The list contains only the user's own resumes.
+- `GET /api/resumes` — list the signed-in user's uploaded PDF and DOCX resumes, newest first. Returns `401 UNAUTHENTICATED` without a session. The list contains only the user's own resumes.
 - `POST /api/jobs/match` — needs a signed-in user. JSON body:
-  - `resumeId` (an uploaded PDF resume) **or** `resumeText` (pasted text, at least 150 characters), not both.
+  - `resumeId` (an uploaded PDF or DOCX resume) **or** `resumeText` (pasted text, at least 150 characters), not both.
   - `jobDescription` (required, 80 to 15,000 characters).
   - `jobTitle` and `company` (optional, up to 120 characters each).
   - Errors: `422 VALIDATION_ERROR` with field errors; `404 RESUME_NOT_FOUND` when the resume is missing or belongs to another user; `409 ANALYSIS_IN_PROGRESS` when the same match is already running; `503 AI_NOT_CONFIGURED` when `GEMINI_API_KEY` is missing; `429 AI_RATE_LIMITED` for Gemini rate limits; `502` for other Gemini failures.
@@ -348,8 +368,8 @@ Limits: up to 25 required skills, 20 preferred skills, 5 relevant roles and 5 re
 ### Job Matcher test steps
 
 1. Set `GEMINI_API_KEY` in `.env`, run `npm run dev`, and sign in.
-2. Upload one or two PDF resumes in **Resume Analyzer** first (for example a frontend resume and a data analyst resume).
-3. Open `/dashboard/job-matcher`. The resume list loads from your uploaded PDFs.
+2. Upload one or two PDF or DOCX resumes in **Resume Analyzer** first (for example a frontend resume and a data analyst resume).
+3. Open `/dashboard/job-matcher`. The resume list loads from your uploaded resumes.
 4. Select the frontend resume, paste a frontend job description, add the job title and company, and click **Analyze Match**. Check that the match percentage, skill gap chart, matched skills and missing skills agree with the resume text.
 5. Run the same resume with a data analyst job description. The matched skills should drop and the missing skills should change.
 6. Run the data analyst resume with the data analyst job description. Compare the results.
@@ -373,7 +393,7 @@ Workflow: `/dashboard/resume-improver` -> `POST /api/resume/improve` (and `POST 
 
 ### User flow
 
-1. Pick one of your uploaded PDF resumes (or paste resume text through the API).
+1. Pick one of your uploaded resumes (or paste resume text through the API).
 2. Choose a writing style: Impactful, Concise or ATS friendly.
 3. Optional: enter a target role and paste a target job description to tailor the wording.
 4. Click **Improve resume**.
@@ -384,7 +404,7 @@ Workflow: `/dashboard/resume-improver` -> `POST /api/resume/improve` (and `POST 
 ### API
 
 - `POST /api/resume/improve` - needs a signed-in user. JSON body:
-  - `resumeId` (an uploaded PDF resume) **or** `resumeText` (pasted text, at least 150 characters), not both.
+  - `resumeId` (an uploaded PDF or DOCX resume) **or** `resumeText` (pasted text, at least 150 characters), not both.
   - `tone` (optional, default `impactful`: `impactful`, `concise`, `ats_friendly`).
   - `targetRole` (optional, up to 120 characters).
   - `jobDescription` (optional, up to 15,000 characters).
@@ -416,8 +436,8 @@ The result is validated with Zod (`resumeImprovementResultSchema`) before it is 
 ### Resume Improver test steps
 
 1. Set `GEMINI_API_KEY` in `.env`, run `npm run dev`, and sign in.
-2. Upload a PDF resume in **Resume Analyzer** first.
-3. Open `/dashboard/resume-improver`. The resume list loads from your uploaded PDFs.
+2. Upload a PDF or DOCX resume in **Resume Analyzer** first.
+3. Open `/dashboard/resume-improver`. The resume list loads from your uploaded resumes.
 4. Select a resume, choose a writing style, add a target role and job description, and click **Improve resume**.
 5. Check the before/after cards, the stronger action verbs and the extra tips.
 6. Edit an after-text, then click **Accept**. The change is saved and the original resume is not changed.
@@ -443,7 +463,7 @@ Workflow: `/dashboard/mock-interview` -> `POST /api/interview/start` -> `POST /a
 
 ### User flow
 
-1. Select an uploaded PDF resume (or paste resume text).
+1. Select an uploaded resume (or paste resume text).
 2. Optional: paste a job description, job title and company.
 3. Choose interview type (Technical, HR, Project-based, Mixed) and difficulty (Easy, Medium, Hard).
 4. Click **Start interview**. The AI asks one question at a time.
@@ -476,10 +496,10 @@ Each answer is scored 0 to 100 using: technical correctness 40%, explanation 25%
 - Password reset, email verification and account deletion
 - Rate limiting on login and signup (add this before a public launch)
 - Skill matching uses a fixed alias list and whole-term text checks. A synonym that is not in the list can be reported as missing.
-- DOCX upload (only PDF and pasted text are supported)
 - OCR for scanned PDFs (they return `PDF_NO_TEXT`)
 - PDF password removal (encrypted PDFs return `PDF_PASSWORD_PROTECTED`)
-- File storage: only upload metadata and extracted text are saved, not the original PDF
+- DOCX password removal (encrypted DOCX files return `DOCX_ENCRYPTED`)
+- File storage: only upload metadata and extracted text are saved, not the original PDF or DOCX
 - Email sending for reminders and updates
 - Server-side pagination for results (the list is capped by `limit`, max 50)
 - Automated tests

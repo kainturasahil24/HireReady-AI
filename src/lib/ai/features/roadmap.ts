@@ -1,6 +1,7 @@
 import type { RoadmapResult } from "@/lib/ai/schemas";
 import { roadmapResultSchema } from "@/lib/ai/schemas";
 import { generateStructured } from "@/lib/ai/gemini";
+import { MAX_ANALYSIS_TEXT_CHARS } from "@/lib/resume/constants";
 import type { RoadmapInput } from "@/lib/validations/schemas";
 
 function sanitize(value: string): string {
@@ -28,7 +29,9 @@ export async function buildRoadmap(input: RoadmapInput): Promise<RoadmapResult> 
     input.currentSkills
       ? `<current_skills>${sanitize(input.currentSkills)}</current_skills>`
       : "Current skills: not provided.",
-    input.resumeText ? `<resume>${sanitize(input.resumeText)}</resume>` : "Resume: not provided.",
+    input.resumeText
+      ? `<resume>${sanitize(input.resumeText).slice(0, MAX_ANALYSIS_TEXT_CHARS)}</resume>`
+      : "Resume: not provided.",
     input.jobDescription
       ? `<job_description>${sanitize(input.jobDescription)}</job_description>`
       : "Job description: not provided.",

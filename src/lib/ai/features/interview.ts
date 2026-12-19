@@ -11,10 +11,16 @@ import {
   interviewStartResultSchema,
 } from "@/lib/ai/schemas";
 import { generateStructured } from "@/lib/ai/gemini";
+import { MAX_ANALYSIS_TEXT_CHARS } from "@/lib/resume/constants";
 import type { InterviewType, InterviewDifficulty } from "@/lib/validations/schemas";
 
 function sanitize(value: string): string {
   return value.replace(/<\/?(resume|job_description|history|question|answer)>/gi, "");
+}
+
+/** Keep the same bounded resume text in every interview stage. */
+function boundedResumeText(value: string): string {
+  return sanitize(value).slice(0, MAX_ANALYSIS_TEXT_CHARS);
 }
 
 const INTERVIEW_SYSTEM = `You are a professional interviewer. You personalize questions using the candidate's resume and the target job description.
@@ -66,7 +72,7 @@ export async function startInterview(
   input: StartInterviewInput,
 ): Promise<InterviewStartResult> {
   const prompt = [
-    `<resume>\n${sanitize(input.resumeText)}\n</resume>`,
+    `<resume>\n${boundedResumeText(input.resumeText)}\n</resume>`,
     input.jobDescriptionText
       ? `<job_description>\n${sanitize(input.jobDescriptionText)}\n</job_description>`
       : "No job description was provided.",
@@ -106,7 +112,7 @@ export async function answerInterviewQuestion(
   const isLast = answeredCount >= input.questionCount;
 
   const prompt = [
-    `<resume>\n${sanitize(input.resumeText)}\n</resume>`,
+    `<resume>\n${boundedResumeText(input.resumeText)}\n</resume>`,
     input.jobDescriptionText
       ? `<job_description>\n${sanitize(input.jobDescriptionText)}\n</job_description>`
       : "No job description was provided.",
@@ -135,7 +141,7 @@ export async function answerInterviewQuestion(
     const fallback = await generateStructured<InterviewStartResult>({
       system: START_SYSTEM,
       prompt: [
-        `<resume>\n${sanitize(input.resumeText)}\n</resume>`,
+        `<resume>\n${boundedResumeText(input.resumeText)}\n</resume>`,
         input.jobDescriptionText
           ? `<job_description>\n${sanitize(input.jobDescriptionText)}\n</job_description>`
           : "No job description was provided.",
@@ -173,7 +179,7 @@ export async function finishInterview(
     .join("\n\n");
 
   const prompt = [
-    `<resume>\n${sanitize(input.resumeText)}\n</resume>`,
+    `<resume>\n${boundedResumeText(input.resumeText)}\n</resume>`,
     input.jobDescriptionText
       ? `<job_description>\n${sanitize(input.jobDescriptionText)}\n</job_description>`
       : "No job description was provided.",

@@ -14,7 +14,7 @@ export default function ResumeAnalyzerPage() {
       <PageHeader
         icon={FileSearch}
         title="Resume Analyzer"
-        description="Upload a PDF resume to get a candidate summary, skills, strengths, weaknesses, formatting and content suggestions, and a transparent ATS compatibility estimate. The ATS estimate uses a documented HireReady checklist, not a real company's ATS."
+        description="Upload a PDF or DOCX resume to get a candidate summary, skills, strengths, weaknesses, formatting and content suggestions, and a transparent ATS compatibility estimate. The ATS estimate uses a documented HireReady checklist, not a real company's ATS."
       />
       <ResumeAnalyzer />
     </div>

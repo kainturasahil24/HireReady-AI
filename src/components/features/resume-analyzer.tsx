@@ -22,11 +22,14 @@ import {
 import type { SavedAnalysis, UploadedResume } from "@/lib/api-types";
 import type { ResumeAnalysisResult } from "@/lib/ai/schemas";
 import {
-  MAX_PDF_BYTES,
-  MAX_PDF_LABEL,
-  MAX_PDF_PAGES,
-  PDF_MIME_TYPE,
+  MAX_UPLOAD_LABEL,
+  MAX_UPLOAD_PAGES,
 } from "@/lib/resume/constants";
+import {
+  docxErrorHint,
+  resumePageLabel,
+  validateSelectedFile,
+} from "@/lib/resume/upload-ui";
 import { cn } from "@/lib/utils";
 
 type Phase = "idle" | "uploading" | "analyzing" | "success" | "error";
@@ -44,19 +47,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Client-side pre-check. The server repeats every check on the real bytes. */
-function validateSelectedFile(file: File): string | null {
-  if (file.type.toLowerCase() !== PDF_MIME_TYPE) {
-    return "Only PDF files are supported. Choose a .pdf file.";
-  }
-  if (file.size === 0) {
-    return "The file is empty. Choose a PDF that contains your resume.";
-  }
-  if (file.size > MAX_PDF_BYTES) {
-    return `The PDF is too large. The maximum size is ${MAX_PDF_LABEL}.`;
-  }
-  return null;
-}
 
 export function ResumeAnalyzer() {
   const [file, setFile] = React.useState<File | null>(null);
@@ -100,11 +90,11 @@ export function ResumeAnalyzer() {
     if (busy) return;
     const files = event.dataTransfer.files;
     if (!files || files.length === 0) {
-      setFileError("Drop a PDF file here.");
+      setFileError("Drop a PDF or DOCX file here.");
       return;
     }
     if (files.length > 1) {
-      setFileError("Upload one PDF at a time.");
+      setFileError("Upload one PDF or DOCX file at a time.");
       return;
     }
     selectFile(files[0]);
@@ -151,11 +141,11 @@ export function ResumeAnalyzer() {
     }
   };
 
-  /** Upload the PDF with progress, then run the analysis. */
+  /** Upload the PDF or DOCX with progress, then run the analysis. */
   const startAnalysis = async (): Promise<void> => {
     if (busyRef.current) return;
     if (!file) {
-      setFileError("Choose a PDF resume first.");
+      setFileError("Choose a PDF or DOCX resume first.");
       return;
     }
     const problem = validateSelectedFile(file);
@@ -275,6 +265,8 @@ export function ResumeAnalyzer() {
   };
 
   const fieldErrors = error?.fieldErrors ?? {};
+  const uploadedPages = uploaded ? resumePageLabel(uploaded.pageCount) : null;
+  const docxHint = error ? docxErrorHint(error.code) : null;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
@@ -289,8 +281,8 @@ export function ResumeAnalyzer() {
           <CardHeader>
             <CardTitle>Upload your resume</CardTitle>
             <CardDescription>
-              Add your PDF resume. HireReady AI reads the text, then returns an ATS
-              estimate, section details and specific edits.
+              Add your PDF or DOCX resume. HireReady AI reads the text, then
+              returns an ATS estimate, section details and specific edits.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -322,17 +314,20 @@ export function ResumeAnalyzer() {
                   <CloudUpload className="size-5 text-primary" aria-hidden />
                 </span>
                 <span className="text-sm font-semibold">
-                  {dragging ? "Drop your PDF here" : "Drag and drop your PDF here"}
+                  {dragging
+                    ? "Drop your PDF or DOCX here"
+                    : "Drag and drop your PDF or DOCX here"}
                 </span>
                 <span className="text-xs text-muted-foreground">or click to browse</span>
                 <span className="text-[11px] text-muted-foreground">
-                  PDF only · up to {MAX_PDF_LABEL} · {MAX_PDF_PAGES} pages
+                  PDF or DOCX · up to {MAX_UPLOAD_LABEL} · PDF up to{" "}
+                  {MAX_UPLOAD_PAGES} pages
                 </span>
                 <input
                   ref={fileInputRef}
                   id="resume-file"
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept=".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   className="sr-only"
                   disabled={busy}
                   aria-describedby={fileError ? "resume-file-error" : undefined}
@@ -376,7 +371,7 @@ export function ResumeAnalyzer() {
             {phase === "uploading" ? (
               <div className="space-y-1.5" role="status" aria-live="polite">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium">Uploading and reading your PDF…</span>
+                  <span className="font-medium">Uploading and reading your resume…</span>
                   <span className="text-muted-foreground">{progress}%</span>
                 </div>
                 <Progress value={progress} />
@@ -386,7 +381,7 @@ export function ResumeAnalyzer() {
             {uploaded ? (
               <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
                 Read {uploaded.extractedChars.toLocaleString()} characters from{" "}
-                {uploaded.pageCount} {uploaded.pageCount === 1 ? "page" : "pages"} of{" "}
+                {uploadedPages ? <>{uploadedPages} of </> : null}
                 <span className="font-medium text-foreground">{uploaded.fileName}</span>.
               </p>
             ) : null}
@@ -453,13 +448,13 @@ export function ResumeAnalyzer() {
           <EmptyState
             icon={FileSearch}
             title="Your analysis will appear here"
-            description="Upload a text-based PDF resume on the left. HireReady AI extracts the text, then returns a real analysis with an ATS estimate."
+            description="Upload a PDF or DOCX resume on the left. HireReady AI extracts the text, then returns a real analysis with an ATS estimate."
           />
         ) : null}
 
         {phase === "uploading" ? (
           <GeneratingState
-            title="Reading your PDF…"
+            title="Reading your resume…"
             description="Checking the file and extracting the text. This takes a few seconds."
           />
         ) : null}
@@ -490,7 +485,7 @@ export function ResumeAnalyzer() {
             {error.code === "AI_RATE_LIMITED" ? (
               <Alert variant="warning" title="Gemini is busy">
                 Wait a minute, then press Try again. Your uploaded resume is kept, so
-                the PDF is not uploaded again.
+                the file is not uploaded again.
               </Alert>
             ) : null}
             {error.code === "PDF_NO_TEXT" ? (
@@ -503,6 +498,11 @@ export function ResumeAnalyzer() {
               <Alert variant="info" title="Remove the PDF password">
                 Password-protected PDFs cannot be opened. Remove the password from the
                 file and upload it again.
+              </Alert>
+            ) : null}
+            {docxHint ? (
+              <Alert variant={docxHint.variant} title={docxHint.title}>
+                {docxHint.message}
               </Alert>
             ) : null}
           </>

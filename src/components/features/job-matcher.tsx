@@ -25,6 +25,7 @@ import { useAnalysisTask } from "@/hooks/use-analysis-task";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import type { JobMatchResult } from "@/lib/ai/schemas";
 import type { ResumeListItem } from "@/lib/api-types";
+import { resumePageLabel } from "@/lib/resume/upload-ui";
 import { fieldErrorsFrom, jobMatchSchema } from "@/lib/validations/schemas";
 
 const MAX_JOB_DESCRIPTION = 15_000;
@@ -174,14 +175,14 @@ export function JobMatcher() {
                   </Button>
                 }
               >
-                Upload a PDF resume in the Resume Analyzer first. Then come back here to
-                compare it with a job.
+                Upload a PDF or DOCX resume in the Resume Analyzer first. Then come
+                back here to compare it with a job.
               </Alert>
             ) : (
               <FormField
                 id="matcher-resume"
                 label="Resume"
-                hint="From your uploaded PDFs"
+                hint="From your uploaded resumes"
                 error={errors.resumeId}
               >
                 <Select
@@ -205,9 +206,11 @@ export function JobMatcher() {
 
             {selectedResume ? (
               <p className="-mt-2 text-xs text-muted-foreground">
-                {formatBytes(selectedResume.fileSize)} · {selectedResume.pageCount}{" "}
-                {selectedResume.pageCount === 1 ? "page" : "pages"} ·{" "}
-                {selectedResume.extractedChars.toLocaleString()} characters read
+                {formatBytes(selectedResume.fileSize)}
+                {resumePageLabel(selectedResume.pageCount) ? (
+                  <> · {resumePageLabel(selectedResume.pageCount)}</>
+                ) : null}{" "}
+                · {selectedResume.extractedChars.toLocaleString()} characters read
               </p>
             ) : null}
 

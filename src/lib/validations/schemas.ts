@@ -52,17 +52,22 @@ const jobDescription = z
   .max(15_000, "Job description must be 15,000 characters or fewer.");
 
 /**
- * Resume Analyzer input. Send either resumeId (an uploaded PDF resume) or
+ * Resume Analyzer input. Send either resumeId (an uploaded PDF or DOCX resume) or
  * resumeText (pasted text). Send only one of them.
  */
 export const resumeAnalyzeSchema = z
   .object({
-    resumeId: z.string().trim().min(1, "Upload a PDF resume first.").max(64).optional(),
+    resumeId: z
+      .string()
+      .trim()
+      .min(1, "Upload a PDF or DOCX resume first.")
+      .max(64)
+      .optional(),
     resumeText: resumeText.optional(),
     targetRole: optionalText(120),
   })
   .refine((data) => Boolean(data.resumeId || data.resumeText), {
-    message: "Upload a PDF resume first.",
+    message: "Upload a PDF or DOCX resume first.",
     path: ["resumeId"],
   })
   .refine((data) => !(data.resumeId && data.resumeText), {
@@ -72,7 +77,7 @@ export const resumeAnalyzeSchema = z
 export type ResumeAnalyzeInput = z.infer<typeof resumeAnalyzeSchema>;
 
 /**
- * Job Matcher input. Send either resumeId (an uploaded PDF resume) or
+ * Job Matcher input. Send either resumeId (an uploaded PDF or DOCX resume) or
  * resumeText (pasted text). Send only one of them.
  */
 export const jobMatchSchema = z
@@ -97,7 +102,7 @@ export const IMPROVEMENT_SECTIONS = ["summary", "experience", "project"] as cons
 export type ImprovementSectionValue = (typeof IMPROVEMENT_SECTIONS)[number];
 
 /**
- * Resume Improver input. Send resumeId (uploaded PDF) or resumeText, not both.
+ * Resume Improver input. Send resumeId (uploaded PDF or DOCX) or resumeText, not both.
  * Add regenerate to ask for a new wording for one suggestion.
  */
 export const resumeImproveSchema = z

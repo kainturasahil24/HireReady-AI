@@ -187,7 +187,7 @@ export function CareerRoadmap() {
               <Label>Resume</Label>
               <div className="flex gap-2">
                 <Button type="button" variant={usePaste ? "outline" : "secondary"} size="sm" onClick={() => setUsePaste(false)}>
-                  Uploaded PDF
+                  Uploaded resume
                 </Button>
                 <Button type="button" variant={usePaste ? "secondary" : "outline"} size="sm" onClick={() => setUsePaste(true)}>
                   Paste text

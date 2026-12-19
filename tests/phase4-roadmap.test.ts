@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 
 import { getDb } from "../src/lib/db";
+import { MAX_ANALYSIS_TEXT_CHARS } from "../src/lib/resume/constants";
 import {
   createInMemoryRateLimitStore,
   setRateLimitStore,
@@ -11,6 +12,7 @@ import { SAMPLE_RESUME_TEXT, type TestUser } from "./phase4-helpers";
 import { roadmapAiFixture } from "./phase4-fixtures";
 import {
   getGeminiCallCount,
+  getGeminiCalls,
   installAuthMock,
   installConnectionMock,
   installGeminiMock,
@@ -220,6 +222,39 @@ test("roadmap generation saves the roadmap and it can be retrieved from results"
   );
   assert.equal(listBody.data.overview.counts.CAREER_ROADMAP >= 1, true);
   assert.equal(getGeminiCallCount(), 1);
+  assert.equal(
+    getGeminiCalls()[0].prompt.includes(`<resume>${SAMPLE_RESUME_TEXT}</resume>`),
+    true,
+    "a normal-sized resume is sent unchanged",
+  );
+});
+
+test("roadmap generation caps resume text at the shared limit", async () => {
+  const db = getDb();
+  assert.ok(db);
+  const head = "R".repeat(MAX_ANALYSIS_TEXT_CHARS);
+  const tail = "RESUME_TAIL_BEYOND_LIMIT";
+  const large = await db.resume.create({
+    data: {
+      userId: user.id,
+      title: "Large Roadmap Resume",
+      content: head + tail,
+      fileName: "large.pdf",
+      fileSize: 1000,
+      mimeType: "application/pdf",
+      pageCount: 1,
+    },
+    select: { id: true },
+  });
+
+  queueGeminiResponses([roadmapAiFixture]);
+  const response = await roadmapGeneratePOST(
+    postJson("/api/roadmap/generate", roadmapBody({ resumeId: large.id })),
+  );
+  assert.equal(response.status, 200);
+  const prompt = getGeminiCalls()[0].prompt;
+  assert.equal(prompt.includes(`<resume>${head}</resume>`), true);
+  assert.equal(prompt.includes(tail), false);
 });
 
 test("progress updates persist, duplicate updates are idempotent and invalid values are rejected", async () => {

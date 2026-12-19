@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from "node:test";
 
 import { AiError } from "../src/lib/ai/errors";
 import { getDb } from "../src/lib/db";
+import { resumeSourceFormat } from "../src/lib/server/resumes";
 import {
   createInMemoryRateLimitStore,
   setRateLimitStore,
@@ -193,6 +194,7 @@ test("resume analysis succeeds and stores the validated result", async () => {
   assert.equal(stored.userId, user.id);
   assert.equal(stored.type, "RESUME_ANALYSIS");
   assert.equal(stored.resumeId, resumeId);
+  assert.equal((stored.input as { source?: string }).source, "pdf");
   const inputText = JSON.stringify(stored.input);
   assert.equal(inputText.includes("Jane Doe is a software engineer with experience building"), false);
   assertNoEnvSecrets(inputText);
@@ -232,6 +234,7 @@ test("resume improvement succeeds, applies guards and saves the result", async (
   assert.equal(stored?.userId, user.id);
   assert.equal(stored?.type, "RESUME_IMPROVEMENT");
   assert.equal(stored?.resumeId, resumeId);
+  assert.equal((stored?.input as { source?: string }).source, "pdf");
   assert.equal(
     JSON.stringify(stored?.input).includes("Jane Doe is a software engineer with experience building"),
     false,
@@ -336,11 +339,12 @@ test("job matching succeeds and stores the server-computed match", async () => {
   assert.ok(db);
   const stored = await db.resumeAnalysis.findUnique({
     where: { id: body.data.id },
-    select: { userId: true, type: true, resumeId: true, jobDescriptionId: true },
+    select: { userId: true, type: true, resumeId: true, jobDescriptionId: true, input: true },
   });
   assert.equal(stored?.userId, user.id);
   assert.equal(stored?.type, "JOB_MATCH");
   assert.equal(stored?.resumeId, resumeId);
+  assert.equal((stored?.input as { source?: string }).source, "pdf");
   assert.ok(stored?.jobDescriptionId);
   const jd = await db.jobDescription.findUnique({
     where: { id: stored.jobDescriptionId },
@@ -348,6 +352,96 @@ test("job matching succeeds and stores the server-computed match", async () => {
   });
   assert.equal(jd?.userId, user.id);
   assert.equal(jd?.content, JOB_DESCRIPTION);
+});
+
+test("DOCX resumes store docx source metadata for analyze, match and improve", async () => {
+  const db = getDb();
+  assert.ok(db);
+  const docxResume = await db.resume.create({
+    data: {
+      userId: user.id,
+      title: "DOCX Resume",
+      content: SAMPLE_RESUME_TEXT,
+      fileName: "jane-resume.docx",
+      fileSize: 1200,
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      pageCount: 0,
+    },
+    select: { id: true },
+  });
+
+  // Analyze.
+  queueGeminiResponses([analysisAiFixture]);
+  const analyzeResponse = await analyzePOST(
+    postJson("/api/resume/analyze", {
+      resumeId: docxResume.id,
+      targetRole: "Software Engineer",
+    }),
+  );
+  assert.equal(analyzeResponse.status, 200);
+  const analyzeBody = (await analyzeResponse.json()) as { data: { id: string } };
+  // Match.
+  queueGeminiResponses([jobMatchAiFixture]);
+  const matchResponse = await jobMatchPOST(
+    postJson("/api/jobs/match", {
+      resumeId: docxResume.id,
+      jobDescription: JOB_DESCRIPTION,
+    }),
+  );
+  assert.equal(matchResponse.status, 200);
+  const matchBody = (await matchResponse.json()) as { data: { id: string } };
+  // Improve.
+  queueGeminiResponses([improvementAiFixture]);
+  const improveResponse = await improvePOST(
+    postJson("/api/resume/improve", {
+      resumeId: docxResume.id,
+      tone: "impactful",
+    }),
+  );
+  assert.equal(improveResponse.status, 200);
+  const improveBody = (await improveResponse.json()) as { data: { id: string } };
+
+  for (const id of [analyzeBody.data.id, matchBody.data.id, improveBody.data.id]) {
+    const row: { input: unknown } | null = await db.resumeAnalysis.findUnique({
+      where: { id },
+      select: { input: true },
+    });
+    assert.equal((row?.input as { source?: string }).source, "docx");
+  }
+});
+
+test("historical resumes without a MIME type keep compatible pdf metadata", async () => {
+  assert.equal(resumeSourceFormat({ mimeType: null, fileName: "old.pdf" }), "pdf");
+  assert.equal(resumeSourceFormat({ mimeType: null, fileName: null }), "pdf");
+  assert.equal(resumeSourceFormat({ mimeType: null, fileName: "old.docx" }), "docx");
+  assert.equal(resumeSourceFormat({ mimeType: "application/pdf", fileName: "x.pdf" }), "pdf");
+
+  const db = getDb();
+  assert.ok(db);
+  const historical = await db.resume.create({
+    data: {
+      userId: user.id,
+      title: "Historical Resume",
+      content: SAMPLE_RESUME_TEXT,
+      fileName: "historical.pdf",
+      fileSize: 900,
+      mimeType: null,
+      pageCount: 1,
+    },
+    select: { id: true },
+  });
+  queueGeminiResponses([analysisAiFixture]);
+  const response = await analyzePOST(
+    postJson("/api/resume/analyze", { resumeId: historical.id }),
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as { data: { id: string; saved: boolean } };
+  assert.equal(body.data.saved, true);
+  const stored = await db.resumeAnalysis.findUnique({
+    where: { id: body.data.id },
+    select: { input: true },
+  });
+  assert.equal((stored?.input as { source?: string }).source, "pdf");
 });
 
 test("AI invalid output, timeout, provider failure, rate limit and missing config return safe errors", async () => {

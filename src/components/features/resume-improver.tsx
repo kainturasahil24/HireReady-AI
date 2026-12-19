@@ -33,6 +33,7 @@ import { apiFetch, errorMessage } from "@/lib/api-client";
 import type { ResumeImprovementResult, ResumeImprovementSuggestion } from "@/lib/ai/schemas";
 import type { ResumeListItem, SavedAnalysis } from "@/lib/api-types";
 import type { AcceptImprovementResponse } from "@/lib/api-types";
+import { resumePageLabel } from "@/lib/resume/upload-ui";
 import {
   fieldErrorsFrom,
   resumeImproveSchema,
@@ -315,7 +316,7 @@ export function ResumeImprover() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
-      <Card className="xl:sticky xl:top-24">
+      <Card className="min-w-0 xl:sticky xl:top-24">
         <form onSubmit={submit} noValidate>
           <CardHeader>
             <CardTitle>Rewrite your resume content</CardTitle>
@@ -366,8 +367,8 @@ export function ResumeImprover() {
                   </Button>
                 }
               >
-                Upload a PDF resume in the Resume Analyzer first. Then come back
-                here to improve it.
+                Upload a PDF or DOCX resume in the Resume Analyzer first. Then come
+                back here to improve it.
               </Alert>
             ) : (
               <FormField id="improver-resume" label="Resume" error={errors.resumeId}>
@@ -378,7 +379,10 @@ export function ResumeImprover() {
                   <SelectContent>
                     {resumes.map((resume) => (
                       <SelectItem key={resume.id} value={resume.id}>
-                        {resume.title} · {resume.pageCount ?? "?"} pages
+                        {resume.title}
+                        {resumePageLabel(resume.pageCount)
+                          ? ` · ${resumePageLabel(resume.pageCount)}`
+                          : ""}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -392,8 +396,14 @@ export function ResumeImprover() {
               </p>
             ) : null}
 
-            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1">
-              <FormField id="improver-role" label="Target role" optional error={errors.targetRole}>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-1">
+              <FormField
+                id="improver-role"
+                label="Target role"
+                optional
+                error={errors.targetRole}
+                className="min-w-0"
+              >
                 <Input
                   id="improver-role"
                   value={targetRole}
@@ -404,7 +414,7 @@ export function ResumeImprover() {
                 />
               </FormField>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="improver-tone">Writing style</Label>
                 <Select value={tone} onValueChange={(value) => setTone(value as ImproveTone)}>
                   <SelectTrigger id="improver-tone" aria-label="Writing style">

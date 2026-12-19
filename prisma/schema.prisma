@@ -103,8 +103,8 @@ model UserSettings {
 }
 
 /// Resume text submitted by a user to any resume workflow.
-/// For PDF uploads, content holds the extracted text and the file fields
-/// keep the upload metadata. The original PDF file is not stored.
+/// For PDF and DOCX uploads, content holds the extracted text and the file
+/// fields keep the upload metadata. The original file is not stored.
 model Resume {
   id        String           @id @default(cuid())
   userId    String

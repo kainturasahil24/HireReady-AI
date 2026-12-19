@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from "node:test";
 
 import { AiError } from "../src/lib/ai/errors";
 import { getDb } from "../src/lib/db";
+import { MAX_ANALYSIS_TEXT_CHARS } from "../src/lib/resume/constants";
 import {
   getAnalysisLockCount,
   resetAnalysisLocks,
@@ -14,12 +15,14 @@ import {
 } from "../src/lib/server/rate-limit";
 import { SAMPLE_RESUME_TEXT, type TestUser } from "./phase4-helpers";
 import {
+  JOB_DESCRIPTION,
   interviewAnswerAiFixture,
   interviewFinalAiFixture,
   interviewStartAiFixture,
 } from "./phase4-fixtures";
 import {
   getGeminiCallCount,
+  getGeminiCalls,
   installAuthMock,
   installGeminiMock,
   queueGeminiResponses,
@@ -278,6 +281,90 @@ test("mock interview: start, answer and finish complete the full workflow", asyn
     error: { code: string };
   };
   assert.equal(afterCompleteBody.error.code, "INTERVIEW_SESSION_NOT_FOUND");
+});
+
+test("mock interview: start, answer and finish cap resume text at the shared limit", async () => {
+  const db = getDb();
+  assert.ok(db);
+  const head = "R".repeat(MAX_ANALYSIS_TEXT_CHARS);
+  const tail = "RESUME_TAIL_BEYOND_LIMIT";
+  const large = await db.resume.create({
+    data: {
+      userId: user.id,
+      title: "Large Resume",
+      content: head + tail,
+      fileName: "large.pdf",
+      fileSize: 1000,
+      mimeType: "application/pdf",
+      pageCount: 1,
+    },
+    select: { id: true },
+  });
+  const answerText = "My detailed answer must stay complete.";
+  const expectedResumeBlock = `<resume>\n${head}\n</resume>`;
+
+  // Start.
+  queueGeminiResponses([interviewStartAiFixture]);
+  const startResponse = await interviewStartPOST(
+    postJson("/api/interview/start", {
+      resumeId: large.id,
+      jobDescription: JOB_DESCRIPTION,
+      interviewType: "technical",
+      difficulty: "medium",
+      questionCount: 3,
+      role: "Software Engineer",
+    }),
+  );
+  assert.equal(startResponse.status, 200);
+  const sessionId = ((await startResponse.json()) as {
+    data: { sessionId: string };
+  }).data.sessionId;
+  assert.ok(sessionId);
+  const startPrompt = getGeminiCalls()[0].prompt;
+  assert.equal(startPrompt.includes(expectedResumeBlock), true);
+  assert.equal(startPrompt.includes(tail), false);
+  assert.equal(startPrompt.includes(JOB_DESCRIPTION), true);
+
+  // Answer.
+  queueGeminiResponses([interviewAnswerAiFixture]);
+  const answerResponse = await interviewAnswerPOST(
+    postJson("/api/interview/answer", { sessionId, answer: answerText }),
+  );
+  assert.equal(answerResponse.status, 200);
+  const answerPrompt = getGeminiCalls()[1].prompt;
+  assert.equal(answerPrompt.includes(expectedResumeBlock), true);
+  assert.equal(answerPrompt.includes(tail), false);
+  assert.equal(answerPrompt.includes(answerText), true);
+
+  // Finish.
+  queueGeminiResponses([interviewFinalAiFixture]);
+  const finishResponse = await interviewFinishPOST(
+    postJson("/api/interview/finish", { sessionId }),
+  );
+  assert.equal(finishResponse.status, 200);
+  const finishPrompt = getGeminiCalls()[2].prompt;
+  assert.equal(finishPrompt.includes(expectedResumeBlock), true);
+  assert.equal(finishPrompt.includes(tail), false);
+  assert.equal(finishPrompt.includes(answerText), true);
+});
+
+test("mock interview: a normal-sized resume is sent unchanged", async () => {
+  queueGeminiResponses([interviewStartAiFixture]);
+  const response = await interviewStartPOST(
+    postJson("/api/interview/start", {
+      resumeText: SAMPLE_RESUME_TEXT,
+      interviewType: "technical",
+      difficulty: "medium",
+      questionCount: 3,
+    }),
+  );
+  assert.equal(response.status, 200);
+  const prompt = getGeminiCalls()[0].prompt;
+  assert.equal(prompt.includes(SAMPLE_RESUME_TEXT), true);
+  assert.equal(
+    prompt.includes(`<resume>\n${SAMPLE_RESUME_TEXT}\n</resume>`),
+    true,
+  );
 });
 
 test("mock interview: invalid answers and invalid finish requests are rejected", async () => {

@@ -39,7 +39,7 @@ export type SavedAnalysis<T> = {
   result: T;
 };
 
-/** Metadata for a resume uploaded as a PDF. */
+/** Metadata for an uploaded PDF or DOCX resume. */
 export type UploadedResume = {
   resumeId: string;
   title: string;
@@ -49,7 +49,7 @@ export type UploadedResume = {
   extractedChars: number;
 };
 
-/** One uploaded PDF resume in the user's resume list. */
+/** One uploaded PDF or DOCX resume in the user's resume list. */
 export type ResumeListItem = {
   id: string;
   title: string;

@@ -14,7 +14,7 @@ export default function JobMatcherPage() {
       <PageHeader
         icon={Target}
         title="Job Matcher"
-        description="Select one of your uploaded PDF resumes and paste a job description. You get a match percentage, required and preferred skills, matched and missing skills, relevant experience and job-specific tips in simple words."
+        description="Select one of your uploaded resumes and paste a job description. You get a match percentage, required and preferred skills, matched and missing skills, relevant experience and job-specific tips in simple words."
       />
       <JobMatcher />
     </div>

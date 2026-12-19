@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import {
   MAX_ANALYSIS_TEXT_CHARS,
-  MIN_PDF_TEXT_CHARS,
+  MIN_EXTRACTED_TEXT_CHARS,
 } from "@/lib/resume/constants";
 import {
   releaseAnalysisLock,
@@ -18,6 +18,7 @@ import { saveResumeAnalysis } from "@/lib/server/results";
 import {
   findExistingResumeAnalysis,
   getOwnedResume,
+  resumeSourceFormat,
 } from "@/lib/server/resumes";
 import {
   fieldErrorsFrom,
@@ -61,14 +62,14 @@ export async function POST(request: Request) {
 
     const { resumeId, resumeText, targetRole } = parsed.data;
 
-    /* ---------------- Uploaded PDF resume flow (resumeId) ---------------- */
+    /* ---------------- Uploaded resume flow (resumeId) ---------------- */
     if (resumeId) {
       const resume = await getOwnedResume(user.id, resumeId);
       if (!resume) {
         return jsonError(
           404,
           "RESUME_NOT_FOUND",
-          "Resume not found. Upload the PDF again.",
+          "Resume not found. Upload the resume again.",
         );
       }
 
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
         });
       }
 
-      if (resume.content.length < MIN_PDF_TEXT_CHARS) {
+      if (resume.content.length < MIN_EXTRACTED_TEXT_CHARS) {
         return jsonError(
           422,
           "RESUME_TEXT_TOO_SHORT",
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
           score: result.overallScore,
           resumeId: resume.id,
           input: {
-            source: "pdf",
+            source: resumeSourceFormat(resume),
             resumeId: resume.id,
             fileName: resume.fileName,
             pageCount: resume.pageCount,
