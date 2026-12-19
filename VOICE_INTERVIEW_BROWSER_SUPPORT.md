@@ -52,6 +52,8 @@ If `recognition.start()` throws, the app shows:
 Error messages use `role="alert"` so screen readers announce them.
 To change permissions later, users open the site permissions in the browser settings and allow the microphone.
 
+The production deployment sends `Permissions-Policy: microphone=(self)`, so microphone access is allowed for this site only. Camera, geolocation, payment and USB remain disabled.
+
 ## HTTPS / localhost requirement
 
 Microphone access requires a secure context. The site must use HTTPS, or run on `localhost` / `127.0.0.1`.

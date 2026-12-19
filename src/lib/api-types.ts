@@ -98,5 +98,6 @@ export type Settings = {
 export type SystemStatus = {
   aiConfigured: boolean;
   databaseConfigured: boolean;
+  emailConfigured: boolean;
   model: string;
 };
