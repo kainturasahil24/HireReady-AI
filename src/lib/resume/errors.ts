@@ -52,3 +52,24 @@ export class DocxError extends Error {
     this.status = status;
   }
 }
+
+/** Safe OCR error codes. Messages must never include provider internals. */
+export type OcrErrorCode =
+  | "OCR_NOT_CONFIGURED"
+  | "OCR_UNAVAILABLE"
+  | "OCR_TIMEOUT"
+  | "OCR_INVALID_OUTPUT"
+  | "OCR_NO_TEXT"
+  | "OCR_OUTPUT_TOO_LARGE";
+
+export class OcrError extends Error {
+  readonly code: OcrErrorCode;
+  readonly status: number;
+
+  constructor(code: OcrErrorCode, status: number, message: string) {
+    super(message);
+    this.name = "OcrError";
+    this.code = code;
+    this.status = status;
+  }
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AiError } from "@/lib/ai/errors";
 import { AuthError } from "@/lib/auth/errors";
-import { DocxError, PdfError } from "@/lib/resume/errors";
+import { DocxError, OcrError, PdfError } from "@/lib/resume/errors";
 import type { ApiErrorBody, ApiSuccessBody } from "@/lib/api-types";
 import { BODY_LIMITS, readLimitedBody } from "@/lib/server/body-size";
 import { safeErrorMetadata } from "@/lib/server/safe-log";
@@ -68,7 +68,7 @@ export function handleRouteError(error: unknown): NextResponse<ApiErrorBody> {
     );
   }
 
-  if (error instanceof PdfError || error instanceof DocxError) {
+  if (error instanceof PdfError || error instanceof DocxError || error instanceof OcrError) {
     return jsonError(error.status, error.code, error.message);
   }
 

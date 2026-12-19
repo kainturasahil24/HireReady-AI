@@ -1,9 +1,10 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type Part } from "@google/genai";
 import type { z } from "zod";
 import {
   getGeminiApiKey,
   getGeminiModel,
   getGeminiTimeoutMs,
+  getOcrTimeoutMs,
 } from "@/lib/env";
 import { AiError, type AiErrorCode } from "./errors";
 
@@ -16,7 +17,7 @@ export type GeminiClient = {
   models: {
     generateContent: (params: {
       model: string;
-      contents: string;
+      contents: string | Part[];
       config: {
         systemInstruction: string;
         responseMimeType: string;
@@ -42,6 +43,20 @@ export type GenerateStructuredOptions<T> = {
   system: string;
   /** The user payload, including all data to process. */
   prompt: string;
+  /** Schema used to validate the parsed JSON response. */
+  schema: z.ZodType<T>;
+  temperature?: number;
+  /** Optional client override (used by tests). */
+  client?: GeminiClient;
+  /** Optional timeout override in milliseconds (used by tests). */
+  timeoutMs?: number;
+};
+
+export type GenerateStructuredFromPartsOptions<T> = {
+  /** Instructions that define the model's role and rules. */
+  system: string;
+  /** Gemini-compatible parts, for example text plus inline PDF data. */
+  parts: Part[];
   /** Schema used to validate the parsed JSON response. */
   schema: z.ZodType<T>;
   temperature?: number;
@@ -255,20 +270,27 @@ export function geminiHttpOptions(timeoutMs: number) {
   };
 }
 
+type StructuredRequestOptions<T> = {
+  system: string;
+  contents: string | Part[];
+  schema: z.ZodType<T>;
+  temperature: number;
+  client?: GeminiClient;
+  timeoutMs: number;
+};
+
 /**
- * Single server-side gateway to Gemini.
- * Returns validated, typed JSON. It never returns placeholder data on failure:
- * every failure is raised as an AiError so the API can report it honestly.
+ * Shared server-side Gemini request. Provider failures become safe AiErrors.
+ * Prompts and contents are never logged.
  */
-export async function generateStructured<T>({
+async function generateStructuredContents<T>({
   system,
-  prompt,
+  contents,
   schema,
-  temperature = 0.4,
+  temperature,
   client,
-  timeoutMs: timeoutOverride,
-}: GenerateStructuredOptions<T>): Promise<T> {
-  const timeoutMs = timeoutOverride ?? getGeminiTimeoutMs();
+  timeoutMs,
+}: StructuredRequestOptions<T>): Promise<T> {
   let ai = client;
 
   if (!ai) {
@@ -305,7 +327,7 @@ export async function generateStructured<T>({
     const response = await Promise.race([
       ai.models.generateContent({
         model: getGeminiModel(),
-        contents: prompt,
+        contents,
         config: {
           systemInstruction: system,
           responseMimeType: "application/json",
@@ -360,4 +382,55 @@ export async function generateStructured<T>({
   }
 
   return validated.data;
+}
+
+/**
+ * Single server-side text gateway to Gemini.
+ * Returns validated, typed JSON. It never returns placeholder data on failure:
+ * every failure is raised as an AiError so the API can report it honestly.
+ */
+export async function generateStructured<T>({
+  system,
+  prompt,
+  schema,
+  temperature = 0.4,
+  client,
+  timeoutMs: timeoutOverride,
+}: GenerateStructuredOptions<T>): Promise<T> {
+  return generateStructuredContents({
+    system,
+    contents: prompt,
+    schema,
+    temperature,
+    client,
+    timeoutMs: timeoutOverride ?? getGeminiTimeoutMs(),
+  });
+}
+
+/**
+ * Separate multimodal gateway for Gemini-compatible parts, such as a text
+ * instruction plus inline PDF data. It defaults to the dedicated OCR timeout.
+ */
+export async function generateStructuredFromParts<T>({
+  system,
+  parts,
+  schema,
+  temperature = 0.4,
+  client,
+  timeoutMs: timeoutOverride,
+}: GenerateStructuredFromPartsOptions<T>): Promise<T> {
+  if (!Array.isArray(parts) || parts.length === 0) {
+    throw new AiError(
+      "AI_INVALID_OUTPUT",
+      "The AI request contained no content.",
+    );
+  }
+  return generateStructuredContents({
+    system,
+    contents: parts,
+    schema,
+    temperature,
+    client,
+    timeoutMs: timeoutOverride ?? getOcrTimeoutMs(),
+  });
 }
