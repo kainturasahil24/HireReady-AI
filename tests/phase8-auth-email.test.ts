@@ -233,10 +233,56 @@ test("requestPasswordReset: creates token for existing user", async () => {
   assert.ok(count >= 1);
 });
 
-test("issueVerificationEmail: returns not-ok when email unconfigured", async () => {
+test("issueVerificationEmail: returns not-ok and creates no token when email unconfigured", async () => {
   const user = await createUser();
+  const db = getDb();
+  assert.ok(db);
+  const before = await db.emailVerificationToken.count({ where: { userId: user.id } });
+
   const result = await issueVerificationEmail(user.id);
+
   assert.equal(result.ok, false);
+  const after = await db.emailVerificationToken.count({ where: { userId: user.id } });
+  assert.equal(after, before);
+});
+
+test("verifyEmailToken: expired token is removed during validation", async () => {
+  const user = await createUser();
+  const db = getDb();
+  assert.ok(db);
+
+  const { raw, hash } = generateToken();
+  await db.emailVerificationToken.create({
+    data: {
+      userId: user.id,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() - 1000),
+    },
+  });
+
+  assert.equal(await verifyEmailToken(raw), false);
+  const count = await db.emailVerificationToken.count({ where: { tokenHash: hash } });
+  assert.equal(count, 0);
+});
+
+test("cleanup leaves valid verification tokens unchanged", async () => {
+  const user = await createUser();
+  const db = getDb();
+  assert.ok(db);
+
+  const { hash } = generateToken();
+  await db.emailVerificationToken.create({
+    data: {
+      userId: user.id,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+
+  await issueVerificationEmail(user.id);
+
+  const count = await db.emailVerificationToken.count({ where: { tokenHash: hash } });
+  assert.equal(count, 1);
 });
 
 test("hashToken: matches stored hash", async () => {
