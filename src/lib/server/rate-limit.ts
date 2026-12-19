@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { jsonError } from "@/lib/http";
+import { readBoundedInteger } from "@/lib/env";
 
 /** Result returned by every rate-limit consume call. */
 export interface RateLimitResult {
@@ -22,9 +23,13 @@ export interface RateLimitStore {
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
   if (!raw) return fallback;
-  const value = Number.parseInt(raw, 10);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-}
+  try {
+    return readBoundedInteger(name, raw, fallback, 1, Number.MAX_SAFE_INTEGER);
+  } catch {
+    console.warn(`[rate-limit] ${name} is invalid; using default ${fallback}.`);
+    return fallback;
+  }
+}
 
 /** PostgreSQL-backed store. Shared across all server instances. */
 class PostgresRateLimitStore implements RateLimitStore {
