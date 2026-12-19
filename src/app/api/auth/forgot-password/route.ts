@@ -54,7 +54,14 @@ export async function POST(request: Request) {
     );
     if (!emailCheck.ok) return emailCheck.response;
 
-    await requestPasswordReset(parsed.data.email);
+    // The public response stays identical whether or not an account exists or
+    // email delivery succeeds, so account existence and provider failures are
+    // not revealed to the caller.
+    const resetResult = await requestPasswordReset(parsed.data.email);
+    if (!resetResult.ok) {
+      // Delivery failed. Keep the same public response so account existence
+      // and provider failures are not revealed.
+    }
     return jsonOk({
       message: "If an account exists for that email, a reset link has been sent.",
     });

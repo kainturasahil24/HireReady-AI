@@ -1,5 +1,6 @@
 import { hashPassword } from "@/lib/auth/password";
 import { startSession } from "@/lib/auth/session";
+import { issueVerificationEmail } from "@/lib/server/email-verification";
 import { getDb } from "@/lib/db";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { fieldErrorsFrom, signupSchema } from "@/lib/validations/schemas";
@@ -89,6 +90,14 @@ export async function POST(request: Request) {
     });
 
     await startSession(user.id);
+
+    // Start verification email delivery after the account and session exist.
+    // Delivery is best-effort and must never block or fail signup.
+    try {
+      await issueVerificationEmail(user.id);
+    } catch {
+      console.error("[signup] Verification email could not be sent.");
+    }
 
     return jsonOk(
       {

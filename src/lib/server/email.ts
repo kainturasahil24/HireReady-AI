@@ -97,6 +97,8 @@ class NoopProvider implements EmailProvider {
   }
 }
 
+import { isSupportedEmailProvider } from "@/lib/env";
+
 let cachedProvider: EmailProvider | null = null;
 
 /**
@@ -115,14 +117,13 @@ export function getEmailProvider(): EmailProvider {
     return cachedProvider;
   }
 
-  if (provider === "resend" || !provider) {
-    cachedProvider = new ResendProvider(apiKey, from);
+  if (!isSupportedEmailProvider(provider)) {
+    console.warn("[email] Unknown email provider", { provider });
+    cachedProvider = new NoopProvider();
     return cachedProvider;
   }
 
-  // Unknown provider: fail safe.
-  console.warn("[email] Unknown email provider", { provider });
-  cachedProvider = new NoopProvider();
+  cachedProvider = new ResendProvider(apiKey, from);
   return cachedProvider;
 }
 
