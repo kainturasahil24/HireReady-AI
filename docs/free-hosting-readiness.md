@@ -320,3 +320,16 @@ Sources: Gemini API pricing (https://ai.google.dev/gemini-api/docs/pricing), rat
 - Ready after configuration: environment variables, Neon connections, proxy trust, optional email.
 - Requires code changes: none for safe preparation. Optional improvements: Node version pin.
 - Blocked or unverified: Vercel Hobby commercial eligibility, default Gemini model availability, Resend payment method requirement.
+
+## 11. Migration safety: fresh versus existing databases
+
+### Fresh Neon database
+- A new, empty Neon database does not contain `AcceptedResumeChange` rows. Therefore, no `identityHash` backfill is needed before applying the identity migration.
+- The full migration history must still be applied in order with `npm run db:deploy`.
+- The legacy `Analysis` table migration must be reviewed against the actual migration history before deployment, even for a fresh database.
+
+### Existing database
+- An existing database may contain `AcceptedResumeChange` rows. Those rows require a deterministic `identityHash` backfill before the `NOT NULL` constraint and unique index can be applied.
+- Do not invent or run an unreviewed backfill script. Stop migration deployment until the backfill plan is reviewed and tested.
+- The legacy `Analysis` table/type migration can destroy existing data. Review it before deployment.
+- If the backfill cannot be completed safely, do not apply the identity migration to that database.
