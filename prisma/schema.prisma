@@ -226,12 +226,29 @@ model AcceptedResumeChange {
   section      String
   originalText String         @db.Text
   improvedText String         @db.Text
+  /// SHA-256 of the normalized logical identity (user, resume, analysis,
+  /// section, original text). Used to prevent duplicate accepted changes.
+  identityHash String
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
+  @@unique([userId, identityHash])
   @@index([userId, createdAt])
   @@index([resumeId, createdAt])
   @@index([analysisId])
+}
+
+/// A shared, PostgreSQL-backed operation lock.
+/// One row per lock key. The owner token prevents one request from releasing
+/// another request's lock. Expired rows are treated as stale and cleaned up.
+model OperationLock {
+  key        String   @id
+  ownerToken String
+  purpose    String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 /// A generated career roadmap with its phased plan stored as JSON.
