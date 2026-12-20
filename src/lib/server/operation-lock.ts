@@ -159,13 +159,13 @@ export async function acquireOperationLock(
         ("key", "ownerToken", "purpose", "expiresAt", "createdAt")
       VALUES
         (${key}, ${ownerToken}, ${purpose},
-         NOW() + ${leaseMs}::int * INTERVAL '1 millisecond', NOW())
+         clock_timestamp() + ${leaseMs}::int * INTERVAL '1 millisecond', clock_timestamp())
       ON CONFLICT ("key") DO UPDATE SET
         "ownerToken" = EXCLUDED."ownerToken",
         "purpose" = EXCLUDED."purpose",
         "expiresAt" = EXCLUDED."expiresAt",
         "createdAt" = EXCLUDED."createdAt"
-      WHERE "OperationLock"."expiresAt" <= NOW()
+      WHERE "OperationLock"."expiresAt" <= clock_timestamp()
       RETURNING "ownerToken", "purpose", "expiresAt"
     `;
 
@@ -259,10 +259,10 @@ export async function renewOperationLock(
   try {
     const rows = await db.$queryRaw<{ expiresAt: Date | string }[]>`
       UPDATE "public"."OperationLock"
-      SET "expiresAt" = NOW() + ${leaseMs}::int * INTERVAL '1 millisecond'
+      SET "expiresAt" = clock_timestamp() + ${leaseMs}::int * INTERVAL '1 millisecond'
       WHERE "key" = ${handle.key}
         AND "ownerToken" = ${handle.ownerToken}
-        AND "expiresAt" > NOW()
+        AND "expiresAt" > clock_timestamp()
       RETURNING "expiresAt"
     `;
     const row = rows[0];
@@ -288,7 +288,7 @@ export async function isOperationLockOwner(
       FROM "public"."OperationLock"
       WHERE "key" = ${handle.key}
         AND "ownerToken" = ${handle.ownerToken}
-        AND "expiresAt" > NOW()
+        AND "expiresAt" > clock_timestamp()
       LIMIT 1
     `;
     return rows.length > 0;
@@ -321,7 +321,7 @@ export async function cleanupExpiredOperationLocks(
       WITH expired AS (
         SELECT "key"
         FROM "public"."OperationLock"
-        WHERE "expiresAt" <= NOW()
+        WHERE "expiresAt" <= clock_timestamp()
         ORDER BY "expiresAt" ASC
         LIMIT ${limit}::int
       )

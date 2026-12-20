@@ -5,6 +5,7 @@ import { checkCsrf } from "@/lib/server/csrf";
 import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import { saveRoadmap } from "@/lib/server/results";
 import { getOwnedResume } from "@/lib/server/resumes";
 import { getDb } from "@/lib/db";
@@ -129,7 +130,11 @@ export async function POST(request: Request) {
 
       return jsonOk(saved);
     } finally {
-      await releaseOperationLock(lock);
+      try {
+        await releaseOperationLock(lock);
+      } catch (releaseError) {
+        console.error("Operation lock release failed", safeErrorMetadata(releaseError));
+      }
     }
   } catch (error) {
     return handleRouteError(error);

@@ -5,6 +5,7 @@ import { checkCsrf } from "@/lib/server/csrf";
 import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 
 import { getOwnedResume } from "@/lib/server/resumes";
 import { getDb } from "@/lib/db";
@@ -198,17 +199,17 @@ export async function POST(request: Request) {
         totalQuestions: input.questionCount,
       });
     } finally {
-      if (lock) await releaseOperationLock(lock);
+      if (lock) {
+        try {
+          await releaseOperationLock(lock);
+        } catch (releaseError) {
+          console.error("Operation lock release failed", safeErrorMetadata(releaseError));
+        }
+        lock = null;
+      }
     }
   } catch (error) {
-    if (lock) {
-      try {
-        await releaseOperationLock(lock);
-      } catch {
-        // Ignore release errors in the error path.
-      }
-      lock = null;
-    }
+    lock = null;
     return handleRouteError(error);
   }
 }

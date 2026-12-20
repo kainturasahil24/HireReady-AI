@@ -6,6 +6,7 @@ import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { improveResume, regenerateImprovement } from "@/lib/ai/features/improve-resume";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
+import { safeErrorMetadata } from "@/lib/server/safe-log";
 import { valueAppearsInText } from "@/lib/jobs/skill-matcher";
 import { getOwnedResume, resumeSourceFormat } from "@/lib/server/resumes";
 import { saveResumeAnalysis } from "@/lib/server/results";
@@ -181,6 +182,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return handleRouteError(error);
   } finally {
-    if (lock) await releaseOperationLock(lock);
+    if (lock) {
+      try {
+        await releaseOperationLock(lock);
+      } catch (releaseError) {
+        console.error("Operation lock release failed", safeErrorMetadata(releaseError));
+      }
+    }
   }
 }
