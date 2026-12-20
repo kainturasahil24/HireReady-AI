@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 
 import { AiError } from "../src/lib/ai/errors";
+import { createInMemoryRateLimitStore, setRateLimitStore } from "../src/lib/server/rate-limit";
 import {
   analysisAiFixture,
   improvementAiFixture,
@@ -14,6 +15,8 @@ import {
 function resolveFileUrl(relativePath: string): string {
   return pathToFileURL(path.resolve(relativePath)).href;
 }
+
+setRateLimitStore(createInMemoryRateLimitStore());
 
 const userId = process.env.TEST_USER_ID;
 if (!userId) throw new Error("TEST_USER_ID is required.");

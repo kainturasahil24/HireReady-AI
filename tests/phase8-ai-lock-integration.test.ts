@@ -100,13 +100,13 @@ before(async () => {
   resumeId = resume.id;
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   setMockUser(user);
   resetGeminiMock();
   setRateLimitStore(createInMemoryRateLimitStore());
   const db = getDb();
   if (db) {
-    void db.operationLock.deleteMany({});
+    await db.operationLock.deleteMany({});
   }
 });
 

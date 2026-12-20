@@ -73,13 +73,13 @@ before(async () => {
   user = { ...row, createdAt: row.createdAt.toISOString() };
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   setMockUser(user);
   resetGeminiMock();
   setRateLimitStore(createInMemoryRateLimitStore());
   const db = getDb();
   if (db) {
-    void db.operationLock.deleteMany({});
+    await db.operationLock.deleteMany({});
   }
 });
 

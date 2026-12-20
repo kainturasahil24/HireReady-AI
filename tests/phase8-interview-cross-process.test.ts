@@ -148,6 +148,8 @@ before(async () => {
   assert.ok(database);
   db = database;
 
+  await db.operationLock.deleteMany({});
+
   const row = await db.user.create({
     data: {
       email: `phase8-cross-process-${randomUUID()}@example.com`,
