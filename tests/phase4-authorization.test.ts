@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 
 import { getDb } from "../src/lib/db";
-import { getOwnedImprovementAnalysis } from "../src/lib/server/improvements";
+import {
+  buildAcceptedChangeIdentityHash,
+  getOwnedImprovementAnalysis,
+} from "../src/lib/server/improvements";
 import {
   getInterviewSession,
   getOpenSession,
@@ -269,6 +272,13 @@ before(async () => {
       section: "summary",
       originalText: RESUME_FIRST_SENTENCE,
       improvedText: IMPROVED_FIRST_SENTENCE,
+      identityHash: buildAcceptedChangeIdentityHash({
+        userId: userA.id,
+        resumeId: resumeAId,
+        analysisId: analysisImprovementAId,
+        section: "summary",
+        originalText: RESUME_FIRST_SENTENCE,
+      }),
     },
     select: { id: true },
   });
