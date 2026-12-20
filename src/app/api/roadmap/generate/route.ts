@@ -8,6 +8,9 @@ import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { saveRoadmap } from "@/lib/server/results";
 import { getOwnedResume } from "@/lib/server/resumes";
 import { getDb } from "@/lib/db";
+import { acquireAiOperationLock, buildRoadmapLockKey } from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import { fieldErrorsFrom, roadmapSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
@@ -46,59 +49,88 @@ export async function POST(request: Request) {
 
     const input = parsed.data;
 
-    // Resolve resume text.
-    let resumeText: string | undefined;
-    if (input.resumeId) {
-      const resume = await getOwnedResume(user.id, input.resumeId);
-      if (!resume) {
-        return jsonError(404, "RESUME_NOT_FOUND", "This resume was not found.");
-      }
-      resumeText = resume.content;
-    } else if (input.resumeText) {
-      resumeText = input.resumeText;
-    }
-
-    // Weak topics from interview session if provided.
-    let weakTopics = input.weakTopics;
     const db = getDb();
-    if (input.interviewSessionId && db) {
-      const session = await db.interviewSession.findFirst({
-        where: { id: input.interviewSessionId, userId: user.id },
-        select: { finalReport: true },
-      });
-      const report = session?.finalReport as { weaknesses?: string[] } | null;
-      if (report?.weaknesses?.length) {
-        weakTopics = [weakTopics, ...report.weaknesses].filter(Boolean).join(", ");
-      }
-    }
 
-    const roadmapInput = {
-      ...input,
-      resumeText,
-      weakTopics,
-    };
-
-    const result = await buildRoadmap(roadmapInput);
-
-    const saved = await saveRoadmap({
-      userId: user.id,
-      title: `Career roadmap · ${input.targetRole}`,
+    const lockKey = buildRoadmapLockKey(user.id, {
+      resumeId: input.resumeId ?? null,
+      resumeText: input.resumeText ?? null,
+      interviewSessionId: input.interviewSessionId ?? null,
       targetRole: input.targetRole,
       currentLevel: input.currentLevel,
       timelineWeeks: input.timelineWeeks,
       weeklyHours: input.weeklyHours,
-      input: {
-        targetRole: input.targetRole,
-        currentLevel: input.currentLevel,
-        timelineWeeks: input.timelineWeeks,
-        weeklyHours: input.weeklyHours,
-        missingSkills: input.missingSkills,
-        weakTopics,
-      },
-      result,
+      missingSkills: input.missingSkills ?? null,
+      weakTopics: input.weakTopics ?? null,
     });
+    const acquired = await acquireAiOperationLock(lockKey, "roadmap-generate");
+    if (!acquired.acquired) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "A roadmap with these details is already being generated. Wait for it to finish.",
+      );
+    }
+    const lock: OperationLockHandle = acquired.handle;
 
-    return jsonOk(saved);
+    try {
+      // Resolve resume text after acquiring the lock.
+      let resumeText: string | undefined;
+      if (input.resumeId) {
+        const resume = await getOwnedResume(user.id, input.resumeId);
+        if (!resume) {
+          return jsonError(404, "RESUME_NOT_FOUND", "This resume was not found.");
+        }
+        resumeText = resume.content;
+      } else if (input.resumeText) {
+        resumeText = input.resumeText;
+      }
+
+      // Weak topics from interview session if provided.
+      let weakTopics = input.weakTopics;
+      if (input.interviewSessionId && db) {
+        const session = await db.interviewSession.findFirst({
+          where: { id: input.interviewSessionId, userId: user.id },
+          select: { finalReport: true },
+        });
+        const report = session?.finalReport as { weaknesses?: string[] } | null;
+        if (report?.weaknesses?.length) {
+          weakTopics = [weakTopics, ...report.weaknesses].filter(Boolean).join(", ");
+        }
+      }
+
+      const roadmapInput = {
+        ...input,
+        resumeText,
+        weakTopics,
+      };
+
+      const result = await buildRoadmap(roadmapInput);
+
+      const saved = await saveRoadmap(
+        {
+          userId: user.id,
+          title: `Career roadmap · ${input.targetRole}`,
+          targetRole: input.targetRole,
+          currentLevel: input.currentLevel,
+          timelineWeeks: input.timelineWeeks,
+          weeklyHours: input.weeklyHours,
+          input: {
+            targetRole: input.targetRole,
+            currentLevel: input.currentLevel,
+            timelineWeeks: input.timelineWeeks,
+            weeklyHours: input.weeklyHours,
+            missingSkills: input.missingSkills,
+            weakTopics,
+          },
+          result,
+        },
+        lock,
+      );
+
+      return jsonOk(saved);
+    } finally {
+      await releaseOperationLock(lock);
+    }
   } catch (error) {
     return handleRouteError(error);
   }

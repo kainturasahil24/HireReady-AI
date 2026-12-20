@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { getClientIp } from "@/lib/server/client-ip";
 import { BODY_LIMITS } from "@/lib/server/body-size";
 import { checkCsrf } from "@/lib/server/csrf";
@@ -10,7 +9,9 @@ import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
 import { valueAppearsInText } from "@/lib/jobs/skill-matcher";
 import { getOwnedResume, resumeSourceFormat } from "@/lib/server/resumes";
 import { saveResumeAnalysis } from "@/lib/server/results";
-import { tryAcquireAnalysisLock, releaseAnalysisLock, type AnalysisLockHandle } from "@/lib/server/analysis-lock";
+import { acquireAiOperationLock, buildResumeImproveLockKey } from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import { fieldErrorsFrom, resumeImproveSchema } from "@/lib/validations/schemas";
 import {
   MAX_ANALYSIS_TEXT_CHARS,
@@ -22,7 +23,7 @@ import type { ImproveTone } from "@/lib/validations/schemas";
 export async function POST(request: Request) {
   const csrf = checkCsrf(request);
   if (csrf) return csrf;
-  let lock: AnalysisLockHandle | null = null;
+  let lock: OperationLockHandle | null = null;
   try {
     const user = await requireUser();
 
@@ -94,26 +95,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const lockKey = `improve:${user.id}:${createHash("sha256")
-      .update(
-        JSON.stringify({
-          resumeId: resumeRow?.id ?? null,
-          text: resumeContent,
-          tone,
-          targetRole: targetRole ?? null,
-          jobDescription: jobDescription ?? null,
-          regenerate: regenerate ?? null,
-        }),
-      )
-      .digest("hex")}`;
-    lock = tryAcquireAnalysisLock(lockKey);
-    if (!lock) {
+    const lockKey = buildResumeImproveLockKey(user.id, {
+      resumeId: resumeRow?.id ?? null,
+      resumeText: resumeContent,
+      tone,
+      targetRole: targetRole ?? null,
+      jobDescription: jobDescription ?? null,
+      regenerate: regenerate ?? null,
+    });
+    const acquired = await acquireAiOperationLock(lockKey, "resume-improve");
+    if (!acquired.acquired) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
         "An improvement request is already running. Please wait.",
       );
     }
+    const lockHandle: OperationLockHandle = acquired.handle;
+    lock = lockHandle;
 
     if (regenerate) {
       if (!valueAppearsInText(regenerate.original, fullResumeText)) {
@@ -147,38 +146,41 @@ export async function POST(request: Request) {
       ? `Resume improvement · ${roleLabel}`
       : "Resume improvement";
 
-    const saved = await saveResumeAnalysis({
-      userId: user.id,
-      type: "RESUME_IMPROVEMENT",
-      title,
-      score: null,
-      ...(resumeRow
-        ? { resumeId: resumeRow.id }
-        : {
-            resume: {
-              title: targetRole ? `Resume · ${targetRole}` : "Resume",
-              content: resumeContent,
-            },
-          }),
-      input: {
-        source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
-        resumeId: resumeRow?.id ?? null,
-        fileName: resumeRow?.fileName ?? null,
-        tone,
-        targetRole: targetRole ?? null,
-        jobDescriptionCharacters: jobDescription?.length ?? 0,
-        resumeCharacters: fullResumeText.length,
-        analyzedCharacters: resumeContent.length,
-        truncated: fullResumeText.length > resumeContent.length,
-        suggestions: result.suggestions.length,
+    const saved = await saveResumeAnalysis(
+      {
+        userId: user.id,
+        type: "RESUME_IMPROVEMENT",
+        title,
+        score: null,
+        ...(resumeRow
+          ? { resumeId: resumeRow.id }
+          : {
+              resume: {
+                title: targetRole ? `Resume · ${targetRole}` : "Resume",
+                content: resumeContent,
+              },
+            }),
+        input: {
+          source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
+          resumeId: resumeRow?.id ?? null,
+          fileName: resumeRow?.fileName ?? null,
+          tone,
+          targetRole: targetRole ?? null,
+          jobDescriptionCharacters: jobDescription?.length ?? 0,
+          resumeCharacters: fullResumeText.length,
+          analyzedCharacters: resumeContent.length,
+          truncated: fullResumeText.length > resumeContent.length,
+          suggestions: result.suggestions.length,
+        },
+        result,
       },
-      result,
-    });
+      lock,
+    );
 
     return jsonOk(saved);
   } catch (error) {
     return handleRouteError(error);
   } finally {
-    if (lock) releaseAnalysisLock(lock);
+    if (lock) await releaseOperationLock(lock);
   }
 }

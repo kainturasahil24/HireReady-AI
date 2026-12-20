@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { matchJob } from "@/lib/ai/features/match-job";
 import { getClientIp } from "@/lib/server/client-ip";
 import { BODY_LIMITS } from "@/lib/server/body-size";
@@ -10,8 +9,10 @@ import {
   MAX_ANALYSIS_TEXT_CHARS,
   MIN_EXTRACTED_TEXT_CHARS,
 } from "@/lib/resume/constants";
-import { releaseAnalysisLock, tryAcquireAnalysisLock } from "@/lib/server/analysis-lock";
 import { saveResumeAnalysis } from "@/lib/server/results";
+import { acquireAiOperationLock, buildJobMatchLockKey } from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import { getOwnedResume, resumeSourceFormat } from "@/lib/server/resumes";
 import { fieldErrorsFrom, jobMatchSchema } from "@/lib/validations/schemas";
 
@@ -74,26 +75,22 @@ export async function POST(request: Request) {
       resumeContent = resumeRow.content.slice(0, MAX_ANALYSIS_TEXT_CHARS);
     }
 
-    // Stop two identical requests from calling Gemini at the same time.
-    const fingerprint = createHash("sha256")
-      .update(
-        [
-          resumeRow?.id ?? resumeContent,
-          jobDescription,
-          jobTitle ?? "",
-          company ?? "",
-        ].join("\n"),
-      )
-      .digest("hex");
-    const lockKey = `job:${user.id}:${fingerprint}`;
-    const lock = tryAcquireAnalysisLock(lockKey);
-    if (!lock) {
+    const lockKey = buildJobMatchLockKey(user.id, {
+      resumeId: resumeRow?.id ?? null,
+      resumeContent,
+      jobDescription,
+      jobTitle,
+      company,
+    });
+    const acquired = await acquireAiOperationLock(lockKey, "job-match");
+    if (!acquired.acquired) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
         "This job match is already running. Wait for it to finish.",
       );
     }
+    const lock: OperationLockHandle = acquired.handle;
 
     try {
       const result = await matchJob({
@@ -108,45 +105,48 @@ export async function POST(request: Request) {
         ? `Job match · ${roleLabel} at ${company}`
         : `Job match · ${roleLabel}`;
 
-      const saved = await saveResumeAnalysis({
-        userId: user.id,
-        type: "JOB_MATCH",
-        title,
-        score: result.matchPercentage,
-        ...(resumeRow
-          ? { resumeId: resumeRow.id }
-          : {
-              resume: {
-                title: jobTitle ? `Resume · ${jobTitle}` : "Resume",
-                content: resumeContent,
-              },
-            }),
-        jobDescription: {
-          title: jobTitle ?? "Job description",
-          company: company ?? null,
-          content: jobDescription,
+      const saved = await saveResumeAnalysis(
+        {
+          userId: user.id,
+          type: "JOB_MATCH",
+          title,
+          score: result.matchPercentage,
+          ...(resumeRow
+            ? { resumeId: resumeRow.id }
+            : {
+                resume: {
+                  title: jobTitle ? `Resume · ${jobTitle}` : "Resume",
+                  content: resumeContent,
+                },
+              }),
+          jobDescription: {
+            title: jobTitle ?? "Job description",
+            company: company ?? null,
+            content: jobDescription,
+          },
+          input: {
+            source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
+            resumeId: resumeRow?.id ?? null,
+            fileName: resumeRow?.fileName ?? null,
+            jobTitle: jobTitle ?? null,
+            company: company ?? null,
+            resumeCharacters: resumeRow?.content.length ?? resumeContent.length,
+            analyzedCharacters: resumeContent.length,
+            truncated: (resumeRow?.content.length ?? resumeContent.length) > resumeContent.length,
+            jobDescriptionCharacters: jobDescription.length,
+            requiredSkills: result.requiredSkills.length,
+            preferredSkills: result.preferredSkills.length,
+            matchedSkills: result.matchedSkills.length,
+            missingSkills: result.missingSkills.map((skill) => skill.name),
+          },
+          result,
         },
-        input: {
-          source: resumeRow ? resumeSourceFormat(resumeRow) : "text",
-          resumeId: resumeRow?.id ?? null,
-          fileName: resumeRow?.fileName ?? null,
-          jobTitle: jobTitle ?? null,
-          company: company ?? null,
-          resumeCharacters: resumeRow?.content.length ?? resumeContent.length,
-          analyzedCharacters: resumeContent.length,
-          truncated: (resumeRow?.content.length ?? resumeContent.length) > resumeContent.length,
-          jobDescriptionCharacters: jobDescription.length,
-          requiredSkills: result.requiredSkills.length,
-          preferredSkills: result.preferredSkills.length,
-          matchedSkills: result.matchedSkills.length,
-          missingSkills: result.missingSkills.map((skill) => skill.name),
-        },
-        result,
-      });
+        lock,
+      );
 
       return jsonOk(saved);
     } finally {
-      releaseAnalysisLock(lock);
+      await releaseOperationLock(lock);
     }
   } catch (error) {
     return handleRouteError(error);

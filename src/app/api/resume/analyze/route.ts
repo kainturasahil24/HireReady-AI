@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { analyzeResume } from "@/lib/ai/features/analyze-resume";
 import { getClientIp } from "@/lib/server/client-ip";
 import { BODY_LIMITS } from "@/lib/server/body-size";
@@ -10,11 +9,10 @@ import {
   MAX_ANALYSIS_TEXT_CHARS,
   MIN_EXTRACTED_TEXT_CHARS,
 } from "@/lib/resume/constants";
-import {
-  releaseAnalysisLock,
-  tryAcquireAnalysisLock,
-} from "@/lib/server/analysis-lock";
 import { saveResumeAnalysis } from "@/lib/server/results";
+import { acquireAiOperationLock, buildResumeAnalysisLockKey } from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import {
   findExistingResumeAnalysis,
   getOwnedResume,
@@ -92,15 +90,16 @@ export async function POST(request: Request) {
         );
       }
 
-      const lockKey = `resume:${user.id}:${resume.id}`;
-      const lock = tryAcquireAnalysisLock(lockKey);
-      if (!lock) {
+      const lockKey = buildResumeAnalysisLockKey(user.id, { resumeId: resume.id });
+      const acquired = await acquireAiOperationLock(lockKey, "resume-analysis");
+      if (!acquired.acquired) {
         return jsonError(
           409,
           "ANALYSIS_IN_PROGRESS",
           "This resume is already being analyzed. Wait for it to finish.",
         );
       }
+      const lock: OperationLockHandle = acquired.handle;
 
       try {
         // Another request may have finished between the check and the lock.
@@ -119,67 +118,77 @@ export async function POST(request: Request) {
 
         const analysisText = resume.content.slice(0, MAX_ANALYSIS_TEXT_CHARS);
         const result = await analyzeResume({ resumeText: analysisText, targetRole });
-        const saved = await saveResumeAnalysis({
-          userId: user.id,
-          type: "RESUME_ANALYSIS",
-          title: targetRole
-            ? `Resume analysis · ${targetRole}`
-            : `Resume analysis · ${resume.title}`,
-          score: result.overallScore,
-          resumeId: resume.id,
-          input: {
-            source: resumeSourceFormat(resume),
+        const saved = await saveResumeAnalysis(
+          {
+            userId: user.id,
+            type: "RESUME_ANALYSIS",
+            title: targetRole
+              ? `Resume analysis · ${targetRole}`
+              : `Resume analysis · ${resume.title}`,
+            score: result.overallScore,
             resumeId: resume.id,
-            fileName: resume.fileName,
-            pageCount: resume.pageCount,
-            targetRole: targetRole ?? null,
-            resumeCharacters: resume.content.length,
-            analyzedCharacters: analysisText.length,
-            truncated: resume.content.length > analysisText.length,
+            input: {
+              source: resumeSourceFormat(resume),
+              resumeId: resume.id,
+              fileName: resume.fileName,
+              pageCount: resume.pageCount,
+              targetRole: targetRole ?? null,
+              resumeCharacters: resume.content.length,
+              analyzedCharacters: analysisText.length,
+              truncated: resume.content.length > analysisText.length,
+            },
+            result,
           },
-          result,
-        });
+          lock,
+        );
         return jsonOk(saved);
       } finally {
-        releaseAnalysisLock(lock);
+        await releaseOperationLock(lock);
       }
     }
 
     /* ---------------- Pasted text flow (resumeText) ---------------- */
     const text = resumeText ?? "";
-    const lockKey = `text:${user.id}:${createHash("sha256").update(text).digest("hex")}`;
-    const lock = tryAcquireAnalysisLock(lockKey);
-    if (!lock) {
+    const lockKey = buildResumeAnalysisLockKey(user.id, {
+      resumeText: text,
+      targetRole,
+    });
+    const acquired = await acquireAiOperationLock(lockKey, "resume-analysis");
+    if (!acquired.acquired) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
         "This resume is already being analyzed. Wait for it to finish.",
       );
     }
+    const lock: OperationLockHandle = acquired.handle;
 
     try {
       const result = await analyzeResume({ resumeText: text, targetRole });
-      const saved = await saveResumeAnalysis({
-        userId: user.id,
-        type: "RESUME_ANALYSIS",
-        title: targetRole
-          ? `Resume analysis · ${targetRole}`
-          : "Resume analysis",
-        score: result.overallScore,
-        resume: {
-          title: targetRole ? `Resume · ${targetRole}` : "Resume",
-          content: text,
+      const saved = await saveResumeAnalysis(
+        {
+          userId: user.id,
+          type: "RESUME_ANALYSIS",
+          title: targetRole
+            ? `Resume analysis · ${targetRole}`
+            : "Resume analysis",
+          score: result.overallScore,
+          resume: {
+            title: targetRole ? `Resume · ${targetRole}` : "Resume",
+            content: text,
+          },
+          input: {
+            source: "text",
+            targetRole: targetRole ?? null,
+            resumeCharacters: text.length,
+          },
+          result,
         },
-        input: {
-          source: "text",
-          targetRole: targetRole ?? null,
-          resumeCharacters: text.length,
-        },
-        result,
-      });
+        lock,
+      );
       return jsonOk(saved);
     } finally {
-      releaseAnalysisLock(lock);
+      await releaseOperationLock(lock);
     }
   } catch (error) {
     return handleRouteError(error);
