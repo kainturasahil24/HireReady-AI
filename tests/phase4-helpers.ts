@@ -25,6 +25,8 @@ export type PdfOptions = {
   pageCount?: number;
   linesPerPage?: string[][];
   passwordProtected?: boolean;
+  /** Extra valid PDF content-stream comment bytes on the first page. */
+  fillerBytes?: number;
 };
 
 /**
@@ -50,7 +52,14 @@ export function buildTestPdf(options: PdfOptions = {}): Uint8Array {
   const fontId = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
 
   const contentIds: number[] = [];
+  let remainingFiller = Math.max(0, Math.floor(options.fillerBytes ?? 0));
   for (const lines of pages) {
+    const fillerLines: string[] = [];
+    while (remainingFiller > 0) {
+      const chunk = Math.min(remainingFiller, 200);
+      fillerLines.push(`%${'p'.repeat(chunk)}`);
+      remainingFiller -= chunk;
+    }
     const operations = [
       "BT",
       "/F1 12 Tf",
@@ -61,6 +70,7 @@ export function buildTestPdf(options: PdfOptions = {}): Uint8Array {
           : `0 -16 Td (${escapePdfText(line)}) Tj`,
       ),
       "ET",
+      ...fillerLines,
     ].join("\n");
     contentIds.push(
       add(`<< /Length ${operations.length} >>\nstream\n${operations}\nendstream`),

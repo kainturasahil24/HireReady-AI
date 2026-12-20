@@ -228,6 +228,7 @@ export function MockInterview() {
       setFieldErrors({ answer: ["Write an answer before you continue."] });
       return;
     }
+    voice.stop();
     setFieldErrors({});
     setError(null);
     setBusy(true);
@@ -294,6 +295,8 @@ export function MockInterview() {
   };
 
   const restart = () => {
+    voice.stop();
+    voice.cancelSpeech();
     setPhase("setup");
     setSessionId(null);
     setQuestion(null);

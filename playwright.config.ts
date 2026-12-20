@@ -56,6 +56,7 @@ export default defineConfig({
       env: {
         TRUST_PROXY: "1",
         NODE_ENV: "production",
+        APP_URL: "https://app.localhost:3101",
       },
     },
     {

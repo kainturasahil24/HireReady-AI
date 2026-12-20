@@ -14,8 +14,8 @@ import {
 import { cleanFileName, titleFromFileName } from "../src/lib/resume/pdf";
 
 test("shared upload constants keep the existing PDF limits", () => {
-  assert.equal(MAX_UPLOAD_BYTES, 5 * 1024 * 1024);
-  assert.equal(MAX_UPLOAD_LABEL, "5 MB");
+  assert.equal(MAX_UPLOAD_BYTES, 4 * 1024 * 1024);
+  assert.equal(MAX_UPLOAD_LABEL, "4 MB");
   assert.equal(MAX_UPLOAD_PAGES, 20);
   assert.equal(MIN_EXTRACTED_TEXT_CHARS, 150);
 
@@ -23,6 +23,12 @@ test("shared upload constants keep the existing PDF limits", () => {
   assert.equal(MAX_PDF_LABEL, MAX_UPLOAD_LABEL);
   assert.equal(MAX_PDF_PAGES, MAX_UPLOAD_PAGES);
   assert.equal(MIN_PDF_TEXT_CHARS, MIN_EXTRACTED_TEXT_CHARS);
+});
+
+test("upload body limit leaves room for multipart overhead below Vercel Hobby's 4.5 MB limit", () => {
+  const multipartOverheadBytes = 64 * 1024;
+  const vercelHobbyBodyLimitBytes = 4.5 * 1024 * 1024;
+  assert.ok(MAX_UPLOAD_BYTES + multipartOverheadBytes < vercelHobbyBodyLimitBytes);
 });
 
 test("cleanFileName removes paths and control characters and keeps a fallback", () => {

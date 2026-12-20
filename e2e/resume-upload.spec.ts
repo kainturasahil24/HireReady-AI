@@ -1,14 +1,17 @@
-import { test, expect } from "@playwright/test";
+import { getDocumentProxy } from "unpdf";
 import { Client } from "pg";
 
+import { test, expect } from "./fixtures";
 import { buildTestDocx, buildTestPdf, resumeLines } from "../tests/phase4-helpers";
 import {
   DOCX_MIME_TYPE,
   MAX_UPLOAD_BYTES,
+  PDF_MIME_TYPE,
 } from "../src/lib/resume/constants";
 
 const email = `e2e-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 const pdfEmail = `e2e-upload-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+const oversizedPdfEmail = `e2e-upload-oversized-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 const password = "Password123";
 
 test.afterAll(async () => {
@@ -17,7 +20,7 @@ test.afterAll(async () => {
   const client = new Client({ connectionString });
   try {
     await client.connect();
-    for (const target of [email, pdfEmail]) {
+    for (const target of [email, pdfEmail, oversizedPdfEmail]) {
       await client.query('DELETE FROM "public"."User" WHERE email = $1', [target]);
     }
   } catch (error) {
@@ -66,7 +69,7 @@ test("resume analyzer supports DOCX upload, safe errors and page metadata", asyn
     buffer: Buffer.alloc(MAX_UPLOAD_BYTES + 1),
   });
   await expect(
-    page.getByText("The DOCX is too large. The maximum size is 5 MB."),
+    page.getByText("The DOCX is too large. The maximum size is 4 MB."),
   ).toBeVisible();
 
   // Server DOCX error message and hint are shown safely.
@@ -186,4 +189,72 @@ test("PDF page count and format-neutral resume controls work on desktop and mobi
       false,
     );
   }
+});
+
+test("oversized valid PDF is rejected in the UI and API without saving a resume", async ({
+  page,
+}) => {
+  await page.goto("/signup");
+  const signupForm = page.locator("form").filter({ hasText: "Create your account" });
+  await expect(signupForm).toBeVisible();
+  await signupForm.locator("#auth-name").fill("E2E Oversized PDF Student");
+  await signupForm.locator("#auth-email").fill(oversizedPdfEmail);
+  await signupForm.locator("#auth-password").fill(password);
+  await signupForm.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  const oversizedPdf = buildTestPdf({
+    linesPerPage: [resumeLines()],
+    fillerBytes: MAX_UPLOAD_BYTES + 1,
+  });
+  expect(oversizedPdf.byteLength).toBeGreaterThan(MAX_UPLOAD_BYTES);
+
+  // The fixture must be a valid PDF, not random bytes with a PDF extension.
+  // PDF.js takes ownership of the parsed buffer, so validate a copy.
+  const parsed = await getDocumentProxy(new Uint8Array(oversizedPdf), {
+    verbosity: 0,
+  });
+  expect(parsed.numPages).toBe(1);
+  await parsed.loadingTask.destroy();
+
+  await page.goto("/dashboard/resume-analyzer");
+  await expect(page.getByRole("heading", { name: "Resume Analyzer" })).toBeVisible();
+
+  // UI flow: the browser rejects the oversized PDF with a clear message.
+  await page.locator("#resume-file").setInputFiles({
+    name: "oversized-resume.pdf",
+    mimeType: PDF_MIME_TYPE,
+    buffer: Buffer.from(oversizedPdf),
+  });
+  await expect(
+    page.getByText("The PDF is too large. The maximum size is 4 MB."),
+  ).toBeVisible();
+  await expect(page.getByText("Analysis saved")).toHaveCount(0);
+
+  // API flow: the authenticated server still rejects the same valid PDF.
+  const response = await page.request.post("/api/resume/upload", {
+    headers: { origin: "https://127.0.0.1:3101" },
+    multipart: {
+      file: {
+        name: "oversized-resume.pdf",
+        mimeType: PDF_MIME_TYPE,
+        buffer: Buffer.from(oversizedPdf),
+      },
+    },
+  });
+  expect(response.status()).toBe(413);
+  const body = await response.json();
+  expect(body).toEqual({
+    ok: false,
+    error: {
+      code: "FILE_TOO_LARGE",
+      message: "The PDF is too large. The maximum size is 4 MB.",
+    },
+  });
+
+  // No resume record or analysis is created for this user.
+  const listResponse = await page.request.get("/api/resumes");
+  expect(listResponse.status()).toBe(200);
+  expect(await listResponse.json()).toEqual({ ok: true, data: [] });
+  await expect(page.getByText("Analysis saved")).toHaveCount(0);
 });

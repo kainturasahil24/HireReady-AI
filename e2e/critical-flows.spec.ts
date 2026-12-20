@@ -1,5 +1,6 @@
-import { test, expect } from "@playwright/test";
 import { Client } from "pg";
+
+import { test, expect } from "./fixtures";
 
 import { buildTestPdf, resumeLines } from "../tests/phase4-helpers";
 
@@ -96,7 +97,9 @@ test("critical browser flows: auth, upload, AI tools, results, logout and login"
   await page.locator("#matcher-company").fill("Example Co");
   await page.locator("#matcher-job").fill(JOB_DESCRIPTION);
   await page.getByRole("button", { name: /Analyze Match/i }).click();
-  await expect(page.getByText("Skill gap")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole("heading", { name: "Skill gap" }),
+  ).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByRole("heading", { name: "Matched skills" }),
   ).toBeVisible();

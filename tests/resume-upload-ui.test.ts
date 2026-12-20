@@ -82,7 +82,7 @@ test("wrong file types and mismatched MIME or extension are rejected in the UI",
   }
 });
 
-test("oversized DOCX is rejected and the 5 MB limit stays in place", () => {
+test("oversized DOCX is rejected and the 4 MB limit stays in place", () => {
   const oversizedDocx = file({
     type: DOCX_MIME_TYPE,
     name: "big.docx",
@@ -90,7 +90,7 @@ test("oversized DOCX is rejected and the 5 MB limit stays in place", () => {
   });
   assert.equal(
     validateSelectedFile(oversizedDocx),
-    "The DOCX is too large. The maximum size is 5 MB.",
+    "The DOCX is too large. The maximum size is 4 MB.",
   );
 
   const atLimitDocx = file({
@@ -103,7 +103,7 @@ test("oversized DOCX is rejected and the 5 MB limit stays in place", () => {
   const oversizedPdf = file({ size: MAX_UPLOAD_BYTES + 1 });
   assert.equal(
     validateSelectedFile(oversizedPdf),
-    "The PDF is too large. The maximum size is 5 MB.",
+    "The PDF is too large. The maximum size is 4 MB.",
   );
 });
 

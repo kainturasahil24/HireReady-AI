@@ -53,6 +53,26 @@ test("mobile viewport: signup, dashboard and settings render", async ({ page }) 
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved")).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // Regression: on small viewports the success toast must not cover the Sign out
+  // button. Firefox can keep the toast expanded while the pointer is over it.
+  const signOutButton = page.getByRole("button", { name: "Sign out" });
+  await expect
+    .poll(
+      async () => {
+        const toastBox = await page.locator("[data-sonner-toast]").first().boundingBox();
+        const signOutBox = await signOutButton.boundingBox();
+        if (!toastBox || !signOutBox) return true;
+        return (
+          toastBox.x < signOutBox.x + signOutBox.width &&
+          toastBox.x + toastBox.width > signOutBox.x &&
+          toastBox.y < signOutBox.y + signOutBox.height &&
+          toastBox.y + toastBox.height > signOutBox.y
+        );
+      },
+      { message: "Settings saved toast must not cover Sign out", timeout: 5_000 },
+    )
+    .toBe(false);
+
+  await signOutButton.click();
   await expect(page).toHaveURL(/\/login$/);
 });

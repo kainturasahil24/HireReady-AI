@@ -4,9 +4,9 @@ export const PDF_MIME_TYPE = "application/pdf";
 export const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-/** Maximum accepted resume file size: 5 MB. */
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-export const MAX_UPLOAD_LABEL = "5 MB";
+/** Maximum accepted resume file size: 4 MB. */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+export const MAX_UPLOAD_LABEL = "4 MB";
 
 /** Maximum accepted page count for a resume document. */
 export const MAX_UPLOAD_PAGES = 20;
