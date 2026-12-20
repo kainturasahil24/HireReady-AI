@@ -1,6 +1,12 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { InterviewSessionResult } from "@/lib/ai/schemas";
 import { getDb } from "@/lib/db";
+import {
+  OperationLockOwnershipLostError,
+  OperationLockUnavailableError,
+  withOperationLockFence,
+} from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import { safeErrorMetadata } from "@/lib/server/safe-log";
 import type {
   AnalysisDetail,
@@ -55,6 +61,7 @@ type SaveResumeAnalysisInput<T> = {
  */
 export async function saveResumeAnalysis<T>(
   entry: SaveResumeAnalysisInput<T>,
+  lockHandle: Pick<OperationLockHandle, "key" | "ownerToken">,
 ): Promise<SavedAnalysis<T>> {
   const db = getDb();
   if (!db) {
@@ -62,7 +69,7 @@ export async function saveResumeAnalysis<T>(
   }
 
   try {
-    const row = await db.$transaction(async (tx) => {
+    const write = async (tx: import("@/generated/prisma/client").Prisma.TransactionClient) => {
       const resume = entry.resumeId
         ? { id: entry.resumeId }
         : entry.resume
@@ -101,10 +108,18 @@ export async function saveResumeAnalysis<T>(
         },
         select: { id: true },
       });
-    });
+    };
+
+    const row = await withOperationLockFence(lockHandle, write, { db });
 
     return { id: row.id, saved: true, result: entry.result };
   } catch (error) {
+    if (
+      error instanceof OperationLockOwnershipLostError ||
+      error instanceof OperationLockUnavailableError
+    ) {
+      throw error;
+    }
     console.error("[results] Could not save resume analysis:", safeErrorMetadata(error));
     return { id: null, saved: false, result: entry.result };
   }
@@ -124,6 +139,7 @@ type SaveRoadmapInput<T> = {
 /** Persist a career roadmap for one user. */
 export async function saveRoadmap<T>(
   entry: SaveRoadmapInput<T>,
+  lockHandle: Pick<OperationLockHandle, "key" | "ownerToken">,
 ): Promise<SavedAnalysis<T>> {
   const db = getDb();
   if (!db) {
@@ -131,21 +147,30 @@ export async function saveRoadmap<T>(
   }
 
   try {
-    const row = await db.careerRoadmap.create({
-      data: {
-        userId: entry.userId,
-        title: entry.title,
-        targetRole: entry.targetRole,
-        currentLevel: entry.currentLevel,
-        timelineWeeks: entry.timelineWeeks,
-        weeklyHours: entry.weeklyHours,
-        input: entry.input as Prisma.InputJsonValue,
-        result: entry.result as Prisma.InputJsonValue,
-      },
-      select: { id: true },
-    });
+    const write = async (tx: import("@/generated/prisma/client").Prisma.TransactionClient) => {
+      return await tx.careerRoadmap.create({
+        data: {
+          userId: entry.userId,
+          title: entry.title,
+          targetRole: entry.targetRole,
+          currentLevel: entry.currentLevel,
+          timelineWeeks: entry.timelineWeeks,
+          weeklyHours: entry.weeklyHours,
+          input: entry.input as Prisma.InputJsonValue,
+          result: entry.result as Prisma.InputJsonValue,
+        },
+        select: { id: true },
+      });
+    };
+    const row = await withOperationLockFence(lockHandle, write, { db });
     return { id: row.id, saved: true, result: entry.result };
   } catch (error) {
+    if (
+      error instanceof OperationLockOwnershipLostError ||
+      error instanceof OperationLockUnavailableError
+    ) {
+      throw error;
+    }
     console.error("[results] Could not save career roadmap:", safeErrorMetadata(error));
     return { id: null, saved: false, result: entry.result };
   }

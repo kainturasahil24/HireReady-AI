@@ -5,6 +5,11 @@ import { DocxError, OcrError, PdfError } from "@/lib/resume/errors";
 import type { ApiErrorBody, ApiSuccessBody } from "@/lib/api-types";
 import { BODY_LIMITS, readLimitedBody } from "@/lib/server/body-size";
 import { safeErrorMetadata } from "@/lib/server/safe-log";
+import {
+  OperationLockConfigurationError,
+  OperationLockOwnershipLostError,
+  OperationLockUnavailableError,
+} from "@/lib/server/operation-lock";
 
 export function jsonOk<T>(data: T, status = 200): NextResponse<ApiSuccessBody<T>> {
   return NextResponse.json({ ok: true, data }, { status });
@@ -70,6 +75,18 @@ export function handleRouteError(error: unknown): NextResponse<ApiErrorBody> {
 
   if (error instanceof PdfError || error instanceof DocxError || error instanceof OcrError) {
     return jsonError(error.status, error.code, error.message);
+  }
+
+  if (error instanceof OperationLockUnavailableError) {
+    return jsonError(503, error.code, error.message);
+  }
+
+  if (error instanceof OperationLockConfigurationError) {
+    return jsonError(503, error.code, error.message);
+  }
+
+  if (error instanceof OperationLockOwnershipLostError) {
+    return jsonError(409, error.code, error.message);
   }
 
   if (error instanceof AiError) {
