@@ -187,7 +187,7 @@ src/
       errors.ts              Typed AI errors
       features/              One prompt module per workflow
     resume/
-      constants.ts           Shared upload limits (5 MB, 20 pages, 150 min chars)
+      constants.ts           Shared upload limits (4 MB, 20 pages, 150 min chars)
       errors.ts              Typed PDF and DOCX errors mapped to safe API responses
       pdf.ts                 MIME, signature, size and text extraction (unpdf)
       docx.ts                DOCX archive checks and text extraction (yauzl, mammoth)
@@ -201,7 +201,8 @@ src/
     server/
       results.ts             Save + list results, scoped by user id
       resumes.ts             Save/list uploaded resumes + find existing analysis
-      analysis-lock.ts       In-process lock against duplicate AI requests
+      analysis-lock.ts       In-process lock for interview routes only
+      operation-lock.ts      PostgreSQL-backed cross-instance operation lock
       interviews.ts          Interview session + answer rows, scoped by user id
       settings.ts            Settings read/write, keyed by user id
     http.ts                  API response helpers and error mapping
@@ -256,7 +257,7 @@ Workflow: `/dashboard/resume-analyzer` → `POST /api/resume/upload` → `POST /
 
 ### Upload rules
 
-The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.docx` file with MIME type `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. The MIME type and the file extension must match. Both formats have a file size limit of 1 byte to 5 MB.
+The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.docx` file with MIME type `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. The MIME type and the file extension must match. Both formats have a file size limit of 1 byte to 4 MB.
 
 **PDF files**
 
@@ -264,7 +265,7 @@ The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.
 | --- | --- | --- |
 | MIME type and extension | must be `application/pdf` and end in `.pdf` | 415 `UNSUPPORTED_FILE_TYPE` |
 | File signature | first 5 bytes must be `%PDF-` | 422 `INVALID_PDF` |
-| Size | 1 byte to 5 MB | 413 `FILE_TOO_LARGE`, 422 `PDF_EMPTY` |
+| Size | 1 byte to 4 MB | 413 `FILE_TOO_LARGE`, 422 `PDF_EMPTY` |
 | Pages | 20 or fewer | 422 `PDF_TOO_MANY_PAGES` |
 | Password | encrypted PDFs are refused | 422 `PDF_PASSWORD_PROTECTED` |
 | Corrupt file | unreadable PDF | 422 `PDF_CORRUPTED` |
@@ -276,7 +277,7 @@ The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.
 | --- | --- | --- |
 | MIME type and extension | must be `application/vnd.openxmlformats-officedocument.wordprocessingml.document` and end in `.docx` | 415 `UNSUPPORTED_FILE_TYPE` |
 | File signature | ZIP signature; encrypted Office files are refused | 422 `INVALID_DOCX`, 422 `DOCX_ENCRYPTED` |
-| Size | 1 byte to 5 MB | 413 `FILE_TOO_LARGE`, 422 `DOCX_EMPTY` |
+| Size | 1 byte to 4 MB | 413 `FILE_TOO_LARGE`, 422 `DOCX_EMPTY` |
 | Archive entries | 512 entries or fewer | 422 `DOCX_TOO_MANY_ENTRIES` |
 | Decompressed size | 50 MB or less in total | 413 `DOCX_TOO_LARGE_UNCOMPRESSED` |
 | Main document | `word/document.xml` is required | 422 `DOCX_MISSING_DOCUMENT` |
@@ -290,7 +291,7 @@ The upload route accepts a `.pdf` file with MIME type `application/pdf`, or a `.
 - `POST /api/resume/upload` — multipart form data with a field named `file`. Needs a signed-in user. Returns `{ resumeId, title, fileName, fileSize, pageCount, extractedChars }` with status 201.
 - `POST /api/resume/analyze` — JSON `{ resumeId, targetRole? }` for an uploaded PDF or DOCX resume, or `{ resumeText, targetRole? }` for pasted text. Needs a signed-in user.
   - `resumeId` must belong to the signed-in user. Otherwise the route returns 404 `RESUME_NOT_FOUND`.
-  - **Duplicate requests:** if this resume already has a `RESUME_ANALYSIS` row, the route returns the saved result with `duplicate: true` and does not call Gemini again. Two requests at the same time for the same resume get 409 `ANALYSIS_IN_PROGRESS` from an in-process lock.
+  - **Duplicate requests:** if this resume already has a `RESUME_ANALYSIS` row, the route returns the saved result with `duplicate: true` and does not call Gemini again. Two requests at the same time for the same resume get 409 `ANALYSIS_IN_PROGRESS`. The four AI generation routes use the PostgreSQL `OperationLock` table for cross-instance protection; the in-memory lock is not a distributed guarantee. Lock storage failures fail closed with 503 `LOCK_UNAVAILABLE`. The configured AI timeout must leave a 30-second lock buffer inside the 300-second Vercel Hobby maximum, so supported AI timeouts are 270 seconds or less.
   - The AI output is validated with Zod (`aiResumeAnalysisSchema`). The final result is validated again with `resumeAnalysisResultSchema` before it is saved in `ResumeAnalysis.result`.
   - Resume text is untrusted data. It is wrapped in `<resume>` tags, boundary tags are removed from the text, and the system prompt tells Gemini to ignore instructions found in the resume.
   - Gemini errors map to 503 `AI_NOT_CONFIGURED`, 429 `AI_RATE_LIMITED` (rate limit) or 502 `AI_UPSTREAM_ERROR` / `AI_INVALID_OUTPUT`.
@@ -315,7 +316,7 @@ The ATS score is computed on the server by `src/lib/resume/ats-score.ts`. It is 
 
 1. Set `GEMINI_API_KEY` in `.env`, then run `npm run dev`.
 2. Sign in and open `/dashboard/resume-analyzer`.
-3. Drop a text-based PDF or DOCX resume on the upload area, or click it to browse. Wrong file types and files over 5 MB are rejected before upload.
+3. Drop a text-based PDF or DOCX resume on the upload area, or click it to browse. Wrong file types and files over 4 MB are rejected before upload.
 4. Optional: add a target role, then click **Upload & analyze**. The progress bar shows the upload. A loading panel shows while Gemini runs.
 5. Check the result: ATS estimate with the criteria breakdown, candidate summary, skills, strengths, weaknesses, formatting and content suggestions, education, work experience and projects.
 6. Open **Results** and open the saved item. It shows the same view.

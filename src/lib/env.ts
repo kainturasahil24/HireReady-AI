@@ -3,11 +3,20 @@
  * Never import this file from a client component.
  */
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /** Default timeout for one Gemini request, in milliseconds. */
 export const DEFAULT_GEMINI_TIMEOUT_MS = 60_000;
 const MAX_GEMINI_TIMEOUT_MS = 600_000;
+
+/**
+ * Default PostgreSQL operation-lock lease: the current 60-second Gemini
+ * timeout plus a 30-second buffer for validation and database writes.
+ */
+export const DEFAULT_OPERATION_LOCK_LEASE_MS = 90_000;
+/** Vercel Hobby functions have a 300-second maximum execution time. */
+export const MAX_OPERATION_LOCK_LEASE_MS = 300_000;
+const MIN_OPERATION_LOCK_LEASE_MS = 1_000;
 
 /** OCR is off by default. Keep server-only; never use NEXT_PUBLIC_ names. */
 export const DEFAULT_OCR_ENABLED = false;
@@ -48,6 +57,30 @@ export function getGeminiTimeoutMs(): number {
 
 export function isAiConfigured(): boolean {
   return Boolean(getGeminiApiKey());
+}
+
+/**
+ * Configurable operation-lock lease in milliseconds.
+ * If the configured AI timeout can exceed this lease, the caller must renew
+ * the lock while the operation is still running.
+ */
+export function getOperationLockLeaseMs(): number {
+  const raw = process.env.OPERATION_LOCK_LEASE_MS?.trim();
+  if (!raw) return DEFAULT_OPERATION_LOCK_LEASE_MS;
+  try {
+    return readBoundedInteger(
+      "OPERATION_LOCK_LEASE_MS",
+      raw,
+      DEFAULT_OPERATION_LOCK_LEASE_MS,
+      MIN_OPERATION_LOCK_LEASE_MS,
+      MAX_OPERATION_LOCK_LEASE_MS,
+    );
+  } catch {
+    console.warn(
+      `[operation-lock] OPERATION_LOCK_LEASE_MS is invalid; using default ${DEFAULT_OPERATION_LOCK_LEASE_MS}.`,
+    );
+    return DEFAULT_OPERATION_LOCK_LEASE_MS;
+  }
 }
 
 export function readBoundedInteger(
