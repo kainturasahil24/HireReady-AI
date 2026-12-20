@@ -5,24 +5,27 @@ import { checkCsrf } from "@/lib/server/csrf";
 import { getAiRateLimits, tryConsumeRateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/auth/session";
 import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/http";
-import {
-  createInterviewSession,
-  type InterviewSetup,
-} from "@/lib/server/interviews";
+
 import { getOwnedResume } from "@/lib/server/resumes";
-import { withAnalysisLock } from "@/lib/server/analysis-lock";
 import { getDb } from "@/lib/db";
-import { safeErrorMetadata } from "@/lib/server/safe-log";
 import {
   fieldErrorsFrom,
   interviewStartSchema,
 } from "@/lib/validations/schemas";
 import type { InterviewQuestion } from "@/lib/ai/schemas";
-import crypto from "node:crypto";
+import { createHash } from "node:crypto";
+import {
+  acquireAiOperationLock,
+  buildInterviewStartLockKey,
+} from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import { withOperationLockFence } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 
 export async function POST(request: Request) {
   const csrf = checkCsrf(request);
   if (csrf) return csrf;
+  let lock: OperationLockHandle | null = null;
   try {
     const user = await requireUser();
 
@@ -56,9 +59,10 @@ export async function POST(request: Request) {
 
     const input = parsed.data;
 
-    // Resolve resume text and ownership.
+    // Resolve resume text and a stable identity without creating database rows.
     let resumeId: string | null = null;
     let resumeText = "";
+    let resumeIdentity = "";
     if (input.resumeId) {
       const resume = await getOwnedResume(user.id, input.resumeId);
       if (!resume) {
@@ -66,60 +70,48 @@ export async function POST(request: Request) {
       }
       resumeId = resume.id;
       resumeText = resume.content;
+      resumeIdentity = `resume:${resume.id}`;
     } else if (input.resumeText) {
       resumeText = input.resumeText;
-      const db = getDb();
-      if (db) {
-        try {
-          const row = await db.resume.create({
-            data: {
-              userId: user.id,
-              title: "Pasted resume",
-              content: resumeText,
-            },
-            select: { id: true },
-          });
-          resumeId = row.id;
-        } catch (error) {
-          console.error("[interview] Could not save pasted resume:", safeErrorMetadata(error));
-        }
-      }
+      resumeIdentity = `text:${createHash("sha256").update(resumeText).digest("hex")}`;
     }
 
-    // Resolve job description (optional).
-    let jobDescriptionId: string | null = null;
     const jobDescriptionText = input.jobDescription?.trim() || undefined;
-    if (jobDescriptionText) {
-      const db = getDb();
-      if (db) {
-        try {
-          const row = await db.jobDescription.create({
-            data: {
-              userId: user.id,
-              title: input.jobTitle?.trim() || "Target job",
-              company: input.company?.trim() || null,
-              content: jobDescriptionText,
-            },
-            select: { id: true },
-          });
-          jobDescriptionId = row.id;
-        } catch (error) {
-          console.error("[interview] Could not save job description:", safeErrorMetadata(error));
-        }
-      }
-    }
-
     const role =
       input.role?.trim() ||
       input.jobTitle?.trim() ||
       "the target role";
 
-    // Concurrency lock.
-    const lockKey = `interview:start:${user.id}:${crypto
-      .createHash("sha256")
-      .update(JSON.stringify({ resumeId, jobDescriptionId, input: parsed.data }))
-      .digest("hex")}`;
-    const locked = await withAnalysisLock(lockKey, async () => {
+    const lockKey = buildInterviewStartLockKey(user.id, {
+      resumeIdentity: resumeIdentity || "none",
+      jobDescriptionText: jobDescriptionText ?? null,
+      role,
+      interviewType: input.interviewType,
+      difficulty: input.difficulty,
+      questionCount: input.questionCount,
+    });
+
+    const acquired = await acquireAiOperationLock(lockKey, "interview-start");
+    if (!acquired.acquired) {
+      return jsonError(
+        409,
+        "ANALYSIS_IN_PROGRESS",
+        "This interview is already starting. Wait a moment and try again.",
+      );
+    }
+    lock = acquired.handle;
+
+    try {
+      // Re-check ownership after acquiring the lock.
+      if (input.resumeId) {
+        const resume = await getOwnedResume(user.id, input.resumeId);
+        if (!resume) {
+          return jsonError(404, "RESUME_NOT_FOUND", "This resume was not found.");
+        }
+        resumeId = resume.id;
+        resumeText = resume.content;
+      }
+
       const result = await startInterview({
         resumeText,
         jobDescriptionText,
@@ -130,9 +122,13 @@ export async function POST(request: Request) {
       });
       const question: InterviewQuestion = result.question;
 
-      const setup: InterviewSetup = {
+      const db = getDb();
+      if (!db) {
+        throw new Error("Database is not configured.");
+      }
+
+      const setup = {
         resumeId,
-        jobDescriptionId,
         role,
         level: "mid",
         focus: "mixed",
@@ -142,20 +138,77 @@ export async function POST(request: Request) {
         pendingQuestion: question,
       };
 
-      const sessionId = await createInterviewSession(user.id, setup);
-      return jsonOk({ question, sessionId, totalQuestions: input.questionCount });
-    });
+      const created = await withOperationLockFence(
+        lock,
+        async (tx) => {
+          let finalResumeId = setup.resumeId;
+          let finalJobDescriptionId: string | null = null;
 
-    if (!locked.acquired) {
-      return jsonError(
-        409,
-        "ANALYSIS_IN_PROGRESS",
-        "This interview is already starting. Wait a moment and try again.",
+          if (!finalResumeId && resumeText) {
+            const row = await tx.resume.create({
+              data: {
+                userId: user.id,
+                title: "Pasted resume",
+                content: resumeText,
+              },
+              select: { id: true },
+            });
+            finalResumeId = row.id;
+          }
+
+          if (jobDescriptionText) {
+            const row = await tx.jobDescription.create({
+              data: {
+                userId: user.id,
+                title: input.jobTitle?.trim() || "Target job",
+                company: input.company?.trim() || null,
+                content: jobDescriptionText,
+              },
+              select: { id: true },
+            });
+            finalJobDescriptionId = row.id;
+          }
+
+          const session = await tx.interviewSession.create({
+            data: {
+              userId: user.id,
+              resumeId: finalResumeId,
+              jobDescriptionId: finalJobDescriptionId,
+              role: setup.role,
+              level: setup.level,
+              focus: setup.focus,
+              interviewType: setup.interviewType,
+              difficulty: setup.difficulty,
+              questionCount: setup.questionCount,
+              pendingQuestion: setup.pendingQuestion
+                ? (setup.pendingQuestion as unknown as import("@/generated/prisma/client").Prisma.InputJsonValue)
+                : undefined,
+            },
+            select: { id: true },
+          });
+
+          return { sessionId: session.id };
+        },
+        { db },
       );
-    }
 
-    return locked.value;
+      return jsonOk({
+        question,
+        sessionId: created.sessionId,
+        totalQuestions: input.questionCount,
+      });
+    } finally {
+      if (lock) await releaseOperationLock(lock);
+    }
   } catch (error) {
+    if (lock) {
+      try {
+        await releaseOperationLock(lock);
+      } catch {
+        // Ignore release errors in the error path.
+      }
+      lock = null;
+    }
     return handleRouteError(error);
   }
 }

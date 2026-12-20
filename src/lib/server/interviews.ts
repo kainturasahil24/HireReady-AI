@@ -1,8 +1,32 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
+import {
+  OperationLockOwnershipLostError,
+  OperationLockUnavailableError,
+  withOperationLockFence,
+} from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 import { safeErrorMetadata } from "@/lib/server/safe-log";
 import type { InterviewEvaluation } from "@/lib/validations/schemas";
 import type { InterviewQuestion } from "@/lib/ai/schemas";
+
+export class InterviewSessionNotFoundError extends Error {
+  readonly code = "INTERVIEW_SESSION_NOT_FOUND";
+  readonly status = 404;
+  constructor() {
+    super("This interview session was not found or has already ended.");
+    this.name = "InterviewSessionNotFoundError";
+  }
+}
+
+export class InterviewAnswerConflictError extends Error {
+  readonly code = "INTERVIEW_ANSWER_CONFLICT";
+  readonly status = 409;
+  constructor() {
+    super("This answer position has already been answered.");
+    this.name = "InterviewAnswerConflictError";
+  }
+}
 
 export type InterviewSetup = {
   resumeId: string | null;
@@ -143,6 +167,79 @@ export async function recordInterviewAnswer(
   }
 }
 
+/**
+ * Persist one answer and its pending-question transition together.
+ * The write is fenced by the supplied lock handle when one is provided.
+ */
+export async function persistInterviewAnswer(
+  input: RecordAnswerInput,
+  nextQuestion: InterviewQuestion | null,
+  lockHandle?: Pick<OperationLockHandle, "key" | "ownerToken">,
+): Promise<{ id: string; saved: boolean }> {
+  const db = getDb();
+  if (!db) {
+    throw new OperationLockUnavailableError();
+  }
+
+  const write = async (tx: Prisma.TransactionClient) => {
+    const session = await tx.interviewSession.findFirst({
+      where: { id: input.sessionId, userId: input.userId, status: "IN_PROGRESS" },
+      select: { id: true },
+    });
+    if (!session) throw new InterviewSessionNotFoundError();
+
+    const existing = await tx.interviewAnswer.findUnique({
+      where: { sessionId_position: { sessionId: input.sessionId, position: input.position } },
+    });
+    if (existing) throw new InterviewAnswerConflictError();
+
+    await tx.interviewAnswer.create({
+      data: {
+        sessionId: session.id,
+        position: input.position,
+        question: input.question,
+        answer: input.answer,
+        score: input.score,
+        evaluation: input.evaluation as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await tx.interviewSession.update({
+      where: { id: session.id },
+      data: {
+        pendingQuestion: nextQuestion
+          ? (nextQuestion as unknown as Prisma.InputJsonValue)
+          : (null as unknown as Prisma.InputJsonValue),
+      },
+    });
+  };
+
+  try {
+    if (lockHandle) {
+      await withOperationLockFence(lockHandle, write, { db });
+    } else {
+      await db.$transaction(write);
+    }
+    return { id: input.sessionId, saved: true };
+  } catch (error) {
+    if (error instanceof OperationLockOwnershipLostError) throw error;
+    if (error instanceof OperationLockUnavailableError) throw error;
+    if (error instanceof InterviewSessionNotFoundError) throw error;
+    if (error instanceof InterviewAnswerConflictError) throw error;
+    // Prisma unique-constraint failure means another answer won the race.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      throw new InterviewAnswerConflictError();
+    }
+    console.error("[interview] Could not save answer:", safeErrorMetadata(error));
+    throw error;
+  }
+}
+
 /** Update the pending question on a session. */
 export async function setPendingQuestion(
   userId: string,
@@ -229,11 +326,15 @@ export async function completeInterviewSession(
     finalSummary: string | null;
     finalReport: unknown;
   },
+  lockHandle?: Pick<OperationLockHandle, "key" | "ownerToken">,
 ): Promise<boolean> {
   const db = getDb();
-  if (!db) return false;
-  try {
-    const result = await db.interviewSession.updateMany({
+  if (!db) {
+    throw new OperationLockUnavailableError();
+  }
+
+  const write = async (tx: Prisma.TransactionClient) => {
+    const result = await tx.interviewSession.updateMany({
       where: { id: sessionId, userId, status: "IN_PROGRESS" },
       data: {
         status: "COMPLETED",
@@ -243,20 +344,18 @@ export async function completeInterviewSession(
         pendingQuestion: null as unknown as Prisma.InputJsonValue,
       },
     });
-    if (result.count === 0) {
-      // Maybe already completed; update report anyway if owned.
-      await db.interviewSession.updateMany({
-        where: { id: sessionId, userId },
-        data: {
-          averageScore: data.averageScore,
-          finalSummary: data.finalSummary,
-          finalReport: data.finalReport as Prisma.InputJsonValue,
-        },
-      });
+    return result.count === 1;
+  };
+
+  try {
+    if (lockHandle) {
+      return await withOperationLockFence(lockHandle, write, { db });
     }
-    return true;
+    return await db.$transaction(write);
   } catch (error) {
+    if (error instanceof OperationLockOwnershipLostError) throw error;
+    if (error instanceof OperationLockUnavailableError) throw error;
     console.error("[interview] Could not complete session:", safeErrorMetadata(error));
-    return false;
+    throw error;
   }
 }

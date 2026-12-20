@@ -15,11 +15,17 @@ import { getDb } from "@/lib/db";
 import { fieldErrorsFrom, interviewFinishSchema } from "@/lib/validations/schemas";
 import type { InterviewDifficulty, InterviewType } from "@/lib/validations/schemas";
 import type { InterviewEvaluation, InterviewSessionResult } from "@/lib/ai/schemas";
-import { withAnalysisLock } from "@/lib/server/analysis-lock";
+import {
+  acquireAiOperationLock,
+  buildInterviewFinishLockKey,
+} from "@/lib/server/ai-operation-lock";
+import { releaseOperationLock } from "@/lib/server/operation-lock";
+import type { OperationLockHandle } from "@/lib/server/operation-lock";
 
 export async function POST(request: Request) {
   const csrf = checkCsrf(request);
   if (csrf) return csrf;
+  let lock: OperationLockHandle | null = null;
   try {
     const user = await requireUser();
 
@@ -64,7 +70,10 @@ export async function POST(request: Request) {
 
     if (session.finalReport) {
       const result = buildResult(session);
-      return jsonOk({ result, saved: { id: session.id, saved: true } });
+      return jsonOk({
+        result,
+        saved: { id: session.id, saved: Boolean(getDb()) },
+      });
     }
 
     if (session.answers.length === 0) {
@@ -93,63 +102,118 @@ export async function POST(request: Request) {
       }
     }
 
-    const history = session.answers.map((a) => ({
-      question: a.question,
-      answer: a.answer,
-    }));
-    const evaluations = session.answers.map(
-      (a) => a.evaluation as InterviewEvaluation,
-    );
-
-    const lockKey = `interview:finish:${user.id}:${session.id}`;
-    const locked = await withAnalysisLock(lockKey, async () => {
-      const report = await finishInterview({
-        resumeText,
-        jobDescriptionText,
-        interviewType: session.interviewType as InterviewType,
-        difficulty: session.difficulty as InterviewDifficulty,
-        role: session.role,
-        history,
-        evaluations,
-      });
-
-      const averageScore =
-        session.answers.length > 0
-          ? Math.round(
-              session.answers.reduce((sum, a) => sum + a.score, 0) /
-                session.answers.length,
-            )
-          : report.overallScore;
-
-      await completeInterviewSession(user.id, session.id, {
-        averageScore,
-        finalSummary: report.summary,
-        finalReport: report,
-      });
-
-      const updated = await getInterviewSession(user.id, session.id);
-      const result = buildResult(
-        (updated ?? session) as CompletedSession,
-        report,
-      );
-
-      const db = getDb();
-      return jsonOk({
-        result,
-        saved: { id: session.id, saved: Boolean(db) },
-      });
-    });
-
-    if (!locked.acquired) {
+    const lockKey = buildInterviewFinishLockKey(user.id, session.id);
+    const acquired = await acquireAiOperationLock(lockKey, "interview-finish");
+    if (!acquired.acquired) {
       return jsonError(
         409,
         "ANALYSIS_IN_PROGRESS",
         "This interview is already finishing. Wait a moment and try again.",
       );
     }
+    lock = acquired.handle;
 
-    return locked.value;
+    try {
+      const lockedSession = await getInterviewSession(user.id, sessionId);
+      if (!lockedSession) {
+        return jsonError(
+          404,
+          "INTERVIEW_SESSION_NOT_FOUND",
+          "This interview session was not found.",
+        );
+      }
+
+      if (lockedSession.finalReport) {
+        const result = buildResult(lockedSession);
+        return jsonOk({
+          result,
+          saved: { id: lockedSession.id, saved: Boolean(getDb()) },
+        });
+      }
+
+      if (lockedSession.answers.length === 0) {
+        return jsonError(
+          422,
+          "INTERVIEW_INCOMPLETE",
+          "Answer at least one question before finishing.",
+        );
+      }
+
+      const lockedHistory = lockedSession.answers.map((a) => ({
+        question: a.question,
+        answer: a.answer,
+      }));
+      const lockedEvaluations = lockedSession.answers.map(
+        (a) => a.evaluation as InterviewEvaluation,
+      );
+
+      const report = await finishInterview({
+        resumeText,
+        jobDescriptionText,
+        interviewType: lockedSession.interviewType as InterviewType,
+        difficulty: lockedSession.difficulty as InterviewDifficulty,
+        role: lockedSession.role,
+        history: lockedHistory,
+        evaluations: lockedEvaluations,
+      });
+
+      const averageScore =
+        lockedSession.answers.length > 0
+          ? Math.round(
+              lockedSession.answers.reduce((sum, a) => sum + a.score, 0) /
+                lockedSession.answers.length,
+            )
+          : report.overallScore;
+
+      const persisted = await completeInterviewSession(
+        user.id,
+        lockedSession.id,
+        {
+          averageScore,
+          finalSummary: report.summary,
+          finalReport: report,
+        },
+        lock,
+      );
+
+      if (!persisted) {
+        const latest = await getInterviewSession(user.id, lockedSession.id);
+        if (latest?.finalReport) {
+          const result = buildResult(latest, latest.finalReport);
+          return jsonOk({
+            result,
+            saved: { id: latest.id, saved: Boolean(getDb()) },
+          });
+        }
+        return jsonError(
+          409,
+          "INTERVIEW_STATE_CONFLICT",
+          "This interview could not be finalized. Try again.",
+        );
+      }
+
+      const updated = await getInterviewSession(user.id, lockedSession.id);
+      const result = buildResult(
+        (updated ?? lockedSession) as CompletedSession,
+        report,
+      );
+
+      return jsonOk({
+        result,
+        saved: { id: lockedSession.id, saved: true },
+      });
+    } finally {
+      if (lock) await releaseOperationLock(lock);
+    }
   } catch (error) {
+    if (lock) {
+      try {
+        await releaseOperationLock(lock);
+      } catch {
+        // Ignore release errors in the error path.
+      }
+      lock = null;
+    }
     return handleRouteError(error);
   }
 }
