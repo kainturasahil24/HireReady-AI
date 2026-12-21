@@ -112,10 +112,11 @@ function generateOwnerToken(): string {
  */
 export function getAiOperationLockLeaseMs(): number {
   const timeoutMs = getGeminiTimeoutMs();
-  const requiredLease = timeoutMs + OPERATION_LOCK_SAFETY_BUFFER_MS;
+  const requiredLease =
+    timeoutMs + OPERATION_LOCK_SAFETY_BUFFER_MS + 5_000;
   if (requiredLease > MAX_OPERATION_LOCK_LEASE_MS) {
     throw new OperationLockConfigurationError(
-      `GEMINI_TIMEOUT_MS must be ${MAX_OPERATION_LOCK_LEASE_MS - OPERATION_LOCK_SAFETY_BUFFER_MS} ms or less for the operation lock lease.`,
+      `GEMINI_TIMEOUT_MS must be ${MAX_OPERATION_LOCK_LEASE_MS - OPERATION_LOCK_SAFETY_BUFFER_MS - 5_000} ms or less for the operation lock lease.`,
     );
   }
   return Math.max(getOperationLockLeaseMs(), requiredLease);

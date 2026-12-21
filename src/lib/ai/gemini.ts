@@ -244,6 +244,7 @@ function logGeminiFailure(
   error: unknown,
   timeoutMs: number,
   durationMs: number,
+  attempt = 1,
 ): void {
   const nested = readGeminiErrorMetadata(error);
   // Log metadata only. Never log the prompt, provider message, request
@@ -258,6 +259,7 @@ function logGeminiFailure(
     errorDomains: nested.errorDomains,
     timeoutMs,
     durationMs,
+    attempt,
   });
 }
 
@@ -308,10 +310,18 @@ async function generateStructuredContents<T>({
     }) as unknown as GeminiClient;
   }
 
+  const MAX_GEMINI_ATTEMPTS = 2;
+  const RETRYABLE_PROVIDER_STATUSES = new Set([502, 503, 504]);
+  const INITIAL_RETRY_DELAY_MS = 500;
+  const MAX_RETRY_DELAY_MS = 2000;
+  const RETRY_JITTER_MS = 500;
+  const MIN_RETRY_REMAINING_MS = 1000;
+
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
 
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -322,36 +332,136 @@ async function generateStructuredContents<T>({
     timer.unref?.();
   });
 
+  function delay(ms: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (controller.signal.aborted || timedOut) {
+        reject(new GeminiTimeoutSignal());
+        return;
+      }
+      const timeoutHandle = setTimeout(() => {
+        controller.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      timeoutHandle.unref?.();
+      const onAbort = () => {
+        clearTimeout(timeoutHandle);
+        controller.signal.removeEventListener("abort", onAbort);
+        reject(new GeminiTimeoutSignal());
+      };
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   let rawText: string | undefined;
   try {
-    const response = await Promise.race([
-      ai.models.generateContent({
-        model: getGeminiModel(),
-        contents,
-        config: {
-          systemInstruction: system,
-          responseMimeType: "application/json",
-          temperature,
-          abortSignal: controller.signal,
-          httpOptions: geminiHttpOptions(timeoutMs),
-        },
-      }),
-      timeoutPromise,
-    ]);
-    rawText = response.text;
-  } catch (error) {
-    const durationMs = Date.now() - startedAt;
-    const { category, status } = timedOut
-      ? { category: "timeout" as const, status: undefined }
-      : classifyGeminiError(error, timedOut);
-    logGeminiFailure(category, error, timeoutMs, durationMs);
-    if (category === "provider" && !status) {
-      throw new AiError(
-        "AI_UPSTREAM_ERROR",
-        "The AI service could not be reached. Try again shortly.",
-      );
+    for (let attempt = 1; attempt <= MAX_GEMINI_ATTEMPTS; attempt++) {
+      if (timedOut || controller.signal.aborted) {
+        timedOut = true;
+        controller.abort();
+        throw new AiError(
+          "AI_TIMEOUT",
+          "The AI service took too long to respond. Try again shortly.",
+        );
+      }
+
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        timedOut = true;
+        controller.abort();
+        throw new AiError(
+          "AI_TIMEOUT",
+          "The AI service took too long to respond. Try again shortly.",
+        );
+      }
+
+      const attemptTimeoutMs = Math.min(remainingMs, timeoutMs);
+      try {
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model: getGeminiModel(),
+            contents,
+            config: {
+              systemInstruction: system,
+              responseMimeType: "application/json",
+              temperature,
+              abortSignal: controller.signal,
+              httpOptions: geminiHttpOptions(attemptTimeoutMs),
+            },
+          }),
+          timeoutPromise,
+        ]);
+        rawText = response.text;
+        break;
+      } catch (error) {
+        const durationMs = Date.now() - startedAt;
+        const isTimeout = timedOut || isTimeoutError(error);
+        if (isTimeout) {
+          timedOut = true;
+          controller.abort();
+          logGeminiFailure("timeout", error, timeoutMs, durationMs, attempt);
+          throw new AiError(
+            "AI_TIMEOUT",
+            "The AI service took too long to respond. Try again shortly.",
+          );
+        }
+
+        const { category, status } = classifyGeminiError(error, false);
+        logGeminiFailure(category, error, timeoutMs, durationMs, attempt);
+
+        const canRetry =
+          attempt < MAX_GEMINI_ATTEMPTS &&
+          category === "provider" &&
+          typeof status === "number" &&
+          RETRYABLE_PROVIDER_STATUSES.has(status) &&
+          !timedOut &&
+          !controller.signal.aborted;
+
+        if (!canRetry) {
+          if (category === "provider" && !status) {
+            throw new AiError(
+              "AI_UPSTREAM_ERROR",
+              "The AI service could not be reached. Try again shortly.",
+            );
+          }
+          throw aiErrorForCategory(category);
+        }
+
+        const exponential = Math.min(
+          MAX_RETRY_DELAY_MS,
+          INITIAL_RETRY_DELAY_MS * 2 ** (attempt - 1),
+        );
+        const jitter = Math.floor(Math.random() * (RETRY_JITTER_MS + 1));
+        const retryDelayMs = exponential + jitter;
+
+        if (deadline - Date.now() - retryDelayMs < MIN_RETRY_REMAINING_MS) {
+          if (category === "provider" && !status) {
+            throw new AiError(
+              "AI_UPSTREAM_ERROR",
+              "The AI service could not be reached. Try again shortly.",
+            );
+          }
+          throw aiErrorForCategory(category);
+        }
+
+        console.error("[gemini] retrying transient provider failure", {
+          attempt,
+          nextAttempt: attempt + 1,
+          status,
+          delayMs: retryDelayMs,
+        });
+
+        try {
+          await delay(retryDelayMs);
+        } catch {
+          timedOut = true;
+          controller.abort();
+          throw new AiError(
+            "AI_TIMEOUT",
+            "The AI service took too long to respond. Try again shortly.",
+          );
+        }
+      }
     }
-    throw aiErrorForCategory(category);
   } finally {
     if (timer) clearTimeout(timer);
   }

@@ -129,10 +129,10 @@ test("unsupported AI timeout configurations are rejected", () => {
 
     delete process.env.GEMINI_TIMEOUT_MS;
     delete process.env.OPERATION_LOCK_LEASE_MS;
-    assert.equal(getAiOperationLockLeaseMs(), 90000);
+    assert.equal(getAiOperationLockLeaseMs(), 95000);
 
     process.env.GEMINI_TIMEOUT_MS = "120000";
-    assert.equal(getAiOperationLockLeaseMs(), 150000);
+    assert.equal(getAiOperationLockLeaseMs(), 155000);
   } finally {
     if (originalGemini === undefined) delete process.env.GEMINI_TIMEOUT_MS;
     else process.env.GEMINI_TIMEOUT_MS = originalGemini;
