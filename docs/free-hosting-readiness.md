@@ -106,7 +106,7 @@ Important: Vercel Hobby is not allowed for commercial use. If HireReady AI is us
 | Variable | Required | Purpose | Safe example | Timing |
 | --- | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | No | Enables AI features | `replace-with-gemini-api-key` | Runtime |
-| `GEMINI_MODEL` | No | Overrides Gemini model. Default `gemini-2.5-flash` | `gemini-3.5-flash-lite` | Runtime |
+| `GEMINI_MODEL` | No | Overrides Gemini model. Default `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` | Runtime |
 | `GEMINI_TIMEOUT_MS` | No | Gemini request timeout. Default 60000, max 600000 | `60000` | Runtime |
 | `OPERATION_LOCK_LEASE_MS` | No | Operation lock lease. Default 90000, range 1000 to 300000 | `90000` | Runtime |
 | `OCR_ENABLED` | No | Enables OCR. Default false | `false` | Runtime |

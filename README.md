@@ -29,13 +29,12 @@ cp .env.example .env.local
 # 3. Add values to .env.local
 #    DATABASE_URL   - PostgreSQL connection string
 #    GEMINI_API_KEY - from https://aistudio.google.com/apikey
-#    GEMINI_MODEL   - optional, default gemini-2.5-flash
+#    GEMINI_MODEL   - optional, default gemini-3.5-flash-lite
 #    AUTH_SECRET    - at least 32 random characters (session cookie signing)
 #    MIGRATION_DATABASE_URL - production migration connection (required in production)
 #    APP_URL        - public HTTPS origin in production (password reset and verification links)
 #    GEMINI_API_KEY - optional: enables AI features
-#    EMAIL_*        - optional: Resend API key, verified sender address
-#    EMAIL_*        - Resend API key, verified sender address, optional provider name
+#    EMAIL_*        - optional: Resend API key, verified sender address, provider name
 
 # Generate a secret on Windows Git Bash, macOS or Linux:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -504,6 +503,6 @@ Each answer is scored 0 to 100 using: technical correctness 40%, explanation 25%
 - PDF password removal (encrypted PDFs return `PDF_PASSWORD_PROTECTED`)
 - DOCX password removal (encrypted DOCX files return `DOCX_ENCRYPTED`)
 - File storage: only upload metadata and extracted text are saved, not the original PDF or DOCX
-- Email sending for reminders and updates
+- Reminder and update emails (email delivery exists only for account verification and password reset, and it needs `EMAIL_*` to be configured; production currently reports `emailConfigured: false`)
 - Server-side pagination for results (the list is capped by `limit`, max 50)
-- Automated tests
+- Fully automated end-to-end coverage in all browsers: Node tests and Playwright specs exist, but the full suite was not re-run in the Phase 9.5.4 audit

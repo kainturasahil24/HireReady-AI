@@ -4,7 +4,9 @@
 
 **CONDITIONALLY READY**
 
-The application builds, typechecks, lints, and passes its automated test suite. Security controls are implemented and verified. Release is blocked on the unresolved npm audit finding and on the limited browser/device coverage listed below.
+The application builds, typechecks, lints, and passes its automated test suite. Security controls are implemented and verified. Release is blocked on limited browser/device coverage (Chrome only).
+
+> Note: this is the Phase 7 report. Later updates are marked in the sections below. The npm audit finding from Phase 7 is resolved by the `effect` override in `package.json` (see section 4), and the Gemini retry policy changed in Phase 9.4 (see section 8).
 
 ## 2. Phase 7 task status
 
@@ -16,7 +18,7 @@ The application builds, typechecks, lints, and passes its automated test suite. 
 | 5. Backup and restore drill | COMPLETED (PASS) |
 | 6B. Self-service account deletion | COMPLETED |
 | Test runner serial execution fix | COMPLETED |
-| 1. NPM security audit | COMPLETED (unresolved, accepted risk) |
+| 1. NPM security audit | COMPLETED (unresolved at Phase 7; resolved later by the `effect` override; see section 4) |
 | 3. Database backup and recovery | COMPLETED |
 | 6. Live Gemini verification | COMPLETED |
 | 7. Browser and responsive verification | COMPLETED (Chrome only) |
@@ -85,7 +87,8 @@ Continuation investigation (Phase 5 continuation):
 - Actual usage in `@prisma/config`: only `Schema.Struct`, `Schema.optional`, `Schema.String`, `Schema.Boolean`, `Schema.NonEmptyString`, `Schema.mutable`, `Schema.Array`, `Schema.Any`, `Schema.NullOr`, and `Schema.decodeUnknownEither`. No `Schema.TemplateLiteral` usage was found. The vulnerable code path is not invoked by Prisma config parsing.
 - Production runtime exposure: none. `prisma` is a dev dependency; `effect` is not in the application bundle or the Next.js server runtime. The CLI runs only at build/deploy time.
 - Proposed remediation (not applied, declined by user): add `"overrides": { "effect": "3.22.1" }` to `package.json`, then `npm install`. Compatibility evidence: effect 3.20.0 to 3.22.1 is a minor bump within the 3.x line; the Schema API used by Prisma config is stable across those versions. Risk: unverified combination; potential Prisma CLI breakage. Rollback: remove the overrides entry and restore `package-lock.json` from version control, then `npm install`.
-- Decision: override not applied. The 3 high-severity findings remain unresolved. Status stays CONDITIONALLY READY.
+- Decision (Phase 7, historical): override not applied at that time. The 3 high-severity findings remained unresolved at that time. Status stayed CONDITIONALLY READY then.
+- Update (Phase 9.5.4 audit, December 21, 2026): `package.json` now contains `"overrides": { "effect": "3.22.6" }`. `npm ls effect` shows `effect@3.22.6 overridden`. `npm audit --omit=dev` reports `found 0 vulnerabilities`. The history above is kept as historical.
 
 ## 5. Production environment audit
 
@@ -97,7 +100,7 @@ Required variables:
 
 Optional variables:
 
-- `GEMINI_MODEL` (default: `gemini-2.5-flash`)
+- `GEMINI_MODEL` (default: `gemini-3.5-flash-lite`)
 - `GEMINI_TIMEOUT_MS` (default: 60000, maximum: 600000)
 - `TRUST_PROXY` (default: false)
 - Rate-limit overrides documented in `.env.example`
@@ -247,7 +250,7 @@ Measured response times (single run, unless noted):
 Findings:
 
 - PDF processing uses `unpdf` on the server with limits: 5 MB, 20 pages, and at least 150 characters of text.
-- Gemini requests use a configurable timeout. The default is 60 seconds. The abort signal is passed to the SDK. Automatic retries are disabled.
+- Gemini requests use a configurable timeout. The default is 60 seconds. The abort signal is passed to the SDK. SDK-level automatic retries are disabled (`attempts: 1`). These Phase 7 measurements predate the Phase 9.4 application retry policy: the app now retries 502, 503 and 504 provider responses once (maximum 2 attempts) with one retry delay of 500 to 1,000 ms, and still does not retry 429, other 4xx, timeouts or validation failures.
 - Results loading runs 8 database queries in parallel and caps the list at 50 items.
 - Database queries use indexes on `userId`, `createdAt`, `type`, and related foreign keys.
 - The in-memory analysis lock has a 500-entry cap and a 2-minute stale timeout.
@@ -256,11 +259,11 @@ Findings:
 
 Bottlenecks and recommendations:
 
-- AI endpoints dominate latency (1.2-12 s). This is external Gemini latency, not application code; no code change recommended. Keep timeouts and no automatic retries (cost control).
+- AI endpoints dominate latency (1.2-12 s). This is external Gemini latency, not application code; no code change recommended. Keep timeouts and SDK automatic retries disabled (cost control). The application-level retry is limited to one retry for 502/503/504 only.
 - Dashboard page load (1.3 s) is the slowest non-AI page; likely server rendering. Acceptable; could be profiled if needed.
 - Signup (0.78 s) includes bcrypt hashing; expected.
 - No destructive load test was run. Concurrency behavior of the in-memory lock and rate limiter is covered by unit tests, not live load.
-- Transient Gemini 503s were observed during benchmarking (2 of 3 job-match attempts). The app maps these to `AI_UPSTREAM_ERROR` and does not retry. Consider surfacing a retry option to the user, but no change was made in this phase.
+- Transient Gemini 503s were observed during benchmarking (2 of 3 job-match attempts). At that Phase 7 time the app mapped them to `AI_UPSTREAM_ERROR` and did not retry. Since Phase 9.4 the app retries 502/503/504 once (maximum 2 attempts, one retry delay of 500 to 1,000 ms within the overall deadline) and then returns `AI_UPSTREAM_ERROR`.
 
 ## 9. Live Gemini verification
 
@@ -299,7 +302,7 @@ Not tested:
 - Safari
 - Tablet-specific layouts beyond the tested mobile viewport
 
-## 11. Final automated test results
+## 11. Final automated test results (Phase 7, historical)
 
 - Unit and integration tests: `99 passed, 0 failed` (serial execution via `--test-concurrency=1`)
 - Playwright tests: `2 passed, 0 failed`
@@ -308,6 +311,14 @@ Not tested:
 - `npm run build`: exit 0
 - `npx prisma migrate status`: 8 migrations, database schema up to date
 - `npm audit --omit=dev`: 3 high-severity findings, not fixed
+
+Later evidence (not re-run in this Phase 9.5.4 audit):
+
+- A later full test run reported `339 passed, 0 failed`.
+- Phase 9.4 targeted retry tests: 8/8 passed; lock safety: 3/3 passed.
+- Phase 9.5.4 audit: `npm run typecheck` exit 0; `npm run lint` exit 0 with 2 warnings; `npm audit --omit=dev` found 0 vulnerabilities.
+- Current migration count is 11 (checked on the remote database in Phase 9.5.2).
+- `npm test` was not run in the Phase 9.5.4 audit because the test script loads `DATABASE_URL` from `.env`, which points to the remote database, not an isolated local test database.
 
 Test runner fix (Phase 7):
 
@@ -357,18 +368,18 @@ Test runner fix (Phase 7):
 
 ## 16. Remaining risks
 
-- 3 high-severity npm audit findings remain in the Prisma CLI dependency chain (override proposed and declined).
-- Transient Gemini 503s were observed during benchmarking; the app surfaces them as `AI_UPSTREAM_ERROR` without automatic retry.
+- The Phase 7 `effect` audit finding in the Prisma CLI dependency chain is resolved by the `effect@3.22.6` override in `package.json`; `npm audit --omit=dev` found 0 vulnerabilities on December 21, 2026.
+- Transient Gemini 502/503/504 responses are retried once (maximum 2 attempts) since Phase 9.4; if the retry also fails, the app returns `AI_UPSTREAM_ERROR`. Timeouts, 429 and other 4xx responses are not retried.
 - Browser coverage is Chrome only.
 - Live Gemini timeout was not tested against the real provider.
-- Password reset and email verification are not implemented.
+- Password reset and email verification routes and application flows are implemented (`/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/verify-email`, `/api/auth/resend-verification`) with Phase 8 tests. Actual email delivery depends on provider configuration (`EMAIL_*`). Production currently reports `emailConfigured: false`. Email delivery for password reset and verification has not been verified in production.
 - The in-memory analysis lock does not coordinate across multiple server instances.
 - Rate limiting depends on PostgreSQL availability.
-- Account deletion is implemented; password reset and email verification remain outstanding.
+- Account deletion is implemented.
 
 ## 17. Exact actions required before release
 
-1. Decide whether to accept the Prisma CLI audit risk or wait for a patched Prisma release.
+1. (Resolved) The Prisma CLI audit risk is mitigated by the `effect@3.22.6` override; `npm audit --omit=dev` reports 0 vulnerabilities.
 2. Run Chrome desktop and mobile smoke tests on the production deployment URL.
 3. Add Firefox and Safari coverage if the release requires those browsers.
 4. Provide a documented backup and restore drill against a non-production database. (Completed; see section 6.)
@@ -376,7 +387,7 @@ Test runner fix (Phase 7):
 6. Set `TRUST_PROXY=true` only when deploying behind a trusted proxy.
 7. Run `npm run db:deploy` and `npx prisma migrate status` during deployment.
 8. Re-run the full test suite and Playwright tests after deployment configuration changes.
-9. Implement password reset and email verification before a public launch if required.
+9. Configure the `EMAIL_*` variables and verify email delivery in production before relying on password reset or email verification emails. The routes and application flows are implemented, but production currently reports `emailConfigured: false`, and email delivery has not been verified in production.
 10. Set up automatic backups.
 
 ## 18. Database least-privilege architecture
@@ -408,7 +419,7 @@ These remain for inspection. No deletion was performed. Cleanup requires explici
 
 ## 20. Verification status note
 
-Results verified in this session:
+Results verified in the Phase 7 session (historical):
 
 - Automated test suite: 99 passed, 0 failed (serial execution).
 - Typecheck, lint, and build: exit 0.
