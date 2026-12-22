@@ -3,8 +3,8 @@
 import * as React from "react";
 import { CloudUpload, FileSearch, FileText, Sparkles, Trash2, X } from "lucide-react";
 import { AnalysisNotice, ResumeAnalysisView } from "@/components/results/resume-analysis-view";
-import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { WorkspaceEmpty } from "@/components/shared/workspace-empty";
 import { FormField } from "@/components/shared/form-field";
 import { GeneratingState } from "@/components/shared/loading-state";
 import { SaveNotice } from "@/components/shared/save-notice";
@@ -270,7 +270,7 @@ export function ResumeAnalyzer() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
-      <Card className="xl:sticky xl:top-24">
+      <Card className="min-w-0 overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)] xl:sticky xl:top-24">
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -278,12 +278,19 @@ export function ResumeAnalyzer() {
           }}
           noValidate
         >
-          <CardHeader>
-            <CardTitle>Upload your resume</CardTitle>
-            <CardDescription>
-              Add your PDF or DOCX resume. HireReady AI reads the text, then
-              returns an ATS estimate, section details and specific edits.
-            </CardDescription>
+          <CardHeader className="border-b border-border/70 bg-[#fbfcff] pb-5">
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                <CloudUpload className="size-4" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <CardTitle>Upload your resume</CardTitle>
+                <CardDescription className="mt-1.5">
+                  Add your PDF or DOCX resume. HireReady AI reads the text, then
+                  returns an ATS estimate, section details and specific edits.
+                </CardDescription>
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="space-y-5">
             {error && Object.keys(fieldErrors).length > 0 ? (
@@ -302,24 +309,24 @@ export function ResumeAnalyzer() {
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
                 className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center outline-none transition-colors focus-within:ring-2 focus-within:ring-ring",
+                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-7 text-center outline-none transition-colors focus-within:ring-2 focus-within:ring-ring",
                   dragging
-                    ? "border-primary bg-primary/5"
-                    : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/40",
+                    ? "border-primary bg-primary-soft"
+                    : "border-border-strong bg-[#fbfcff] hover:border-primary/50 hover:bg-primary-soft/40",
                   busy && "cursor-not-allowed opacity-60",
                   fileError && "border-destructive/50",
                 )}
               >
-                <span className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary/10 to-accent/15">
-                  <CloudUpload className="size-5 text-primary" aria-hidden />
+                <span className="flex size-11 items-center justify-center rounded-xl border border-primary/10 bg-card text-primary shadow-[var(--shadow-sm)]">
+                  <CloudUpload className="size-5" aria-hidden />
                 </span>
-                <span className="text-sm font-semibold">
+                <span className="text-sm font-semibold text-navy-900">
                   {dragging
                     ? "Drop your PDF or DOCX here"
                     : "Drag and drop your PDF or DOCX here"}
                 </span>
                 <span className="text-xs text-muted-foreground">or click to browse</span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="mt-1 rounded-md border border-border/70 bg-card px-2.5 py-1 text-xs text-muted-foreground">
                   PDF or DOCX · up to {MAX_UPLOAD_LABEL} · PDF up to{" "}
                   {MAX_UPLOAD_PAGES} pages
                 </span>
@@ -346,19 +353,20 @@ export function ResumeAnalyzer() {
             </div>
 
             {file ? (
-              <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-[#fbfcff] p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft">
                   <FileText className="size-4 text-primary" aria-hidden />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">{formatBytes(file.size)}</p>
+                  <p className="truncate text-sm font-semibold text-navy-900">{file.name}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{formatBytes(file.size)}</p>
                 </div>
                 {!busy ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
                     aria-label="Remove selected file"
                     onClick={removeFile}
                   >
@@ -369,17 +377,17 @@ export function ResumeAnalyzer() {
             ) : null}
 
             {phase === "uploading" ? (
-              <div className="space-y-1.5" role="status" aria-live="polite">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium">Uploading and reading your resume…</span>
-                  <span className="text-muted-foreground">{progress}%</span>
+              <div className="space-y-2 rounded-xl border border-border/80 bg-[#fbfcff] p-3" role="status" aria-live="polite">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-semibold text-navy-900">Uploading and reading your resume…</span>
+                  <span className="font-medium text-muted-foreground tabular-nums">{progress}%</span>
                 </div>
                 <Progress value={progress} />
               </div>
             ) : null}
 
             {uploaded ? (
-              <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 Read {uploaded.extractedChars.toLocaleString()} characters from{" "}
                 {uploadedPages ? <>{uploadedPages} of </> : null}
                 <span className="font-medium text-foreground">{uploaded.fileName}</span>.
@@ -403,11 +411,11 @@ export function ResumeAnalyzer() {
                 aria-invalid={Boolean(fieldErrors.targetRole)}
               />
             </FormField>
-            <p className="-mt-2 text-xs text-muted-foreground">
+            <p className="-mt-2 text-xs leading-relaxed text-muted-foreground">
               A target role helps the keyword check. It is optional.
             </p>
           </CardContent>
-          <CardFooter>
+          <CardFooter className="border-t border-border/70 bg-muted/25">
             <Button
               type="submit"
               variant="accent"
@@ -445,7 +453,7 @@ export function ResumeAnalyzer() {
 
       <div ref={resultRef} className="min-w-0 scroll-mt-24 space-y-4">
         {phase === "idle" && !result ? (
-          <EmptyState
+          <WorkspaceEmpty
             icon={FileSearch}
             title="Your analysis will appear here"
             description="Upload a PDF or DOCX resume on the left. HireReady AI extracts the text, then returns a real analysis with an ATS estimate."

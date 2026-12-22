@@ -65,12 +65,12 @@ export function UserMenu() {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <span
-        className="hidden max-w-44 items-center gap-2 md:flex"
+        className="hidden max-w-48 items-center gap-2.5 rounded-lg border border-border/80 bg-muted/35 py-1 pr-3 pl-1 md:flex"
         title={user.email}
       >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-[11px] font-bold text-white">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-navy-900 text-[11px] font-semibold tracking-wide text-white">
           {initials(user)}
         </span>
         <span className="flex min-w-0 flex-col leading-tight">

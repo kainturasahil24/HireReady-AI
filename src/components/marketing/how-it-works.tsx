@@ -25,37 +25,43 @@ const STEPS = [
 
 export function HowItWorks() {
   return (
-    <section id="how-it-works" className="scroll-mt-20 border-y border-border bg-card">
+    <section id="how-it-works" className="scroll-mt-20 border-y border-border/70 bg-[#eef3fb]">
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold tracking-[0.16em] text-accent uppercase">
+          <p className="flex items-center justify-center gap-2.5 text-xs font-semibold tracking-[0.16em] text-accent-hover uppercase">
+            <span aria-hidden className="h-px w-5 bg-accent/50" />
             How it works
+            <span aria-hidden className="h-px w-5 bg-accent/50" />
           </p>
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-navy-900 text-balance sm:text-4xl">
+          <h2 className="mt-4 text-3xl leading-[1.1] font-semibold tracking-[-0.025em] text-navy-900 text-balance sm:text-4xl">
             From raw resume text to a clear action plan
           </h2>
         </div>
 
-        <ol className="mt-14 grid gap-6 lg:grid-cols-3">
+        <ol className="relative mt-14 grid gap-10 lg:grid-cols-3 lg:gap-0">
+          <span
+            aria-hidden
+            className="absolute top-7 right-[16.66%] left-[16.66%] hidden border-t border-dashed border-border-strong lg:block"
+          />
           {STEPS.map((item) => {
             const Icon = item.icon;
             return (
               <li
                 key={item.step}
-                className="relative rounded-2xl border border-border bg-background/60 p-6"
+                className="relative flex flex-col items-center px-2 text-center lg:px-8"
               >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent text-white shadow-md shadow-indigo-500/25">
-                    <Icon className="size-5" aria-hidden />
-                  </span>
-                  <span className="font-mono text-sm font-semibold text-muted-foreground/60">
-                    {item.step}
-                  </span>
-                </div>
-                <h3 className="mt-5 text-lg font-semibold tracking-tight text-navy-900">
+                <span className="relative z-10 flex size-14 shrink-0 items-center justify-center rounded-2xl bg-navy-950 text-blue-300 shadow-[var(--shadow-md)]">
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <span className="mt-5 font-mono text-xs font-semibold tracking-[0.18em] text-primary">
+                  {item.step}
+                </span>
+                <h3 className="mt-2 text-lg font-semibold tracking-[-0.015em] text-navy-900">
                   {item.title}
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.body}</p>
+                <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
+                  {item.body}
+                </p>
               </li>
             );
           })}
@@ -65,7 +71,7 @@ export function HowItWorks() {
           <Button asChild variant="accent" size="lg">
             <Link href="/dashboard/resume-analyzer">Start free analysis</Link>
           </Button>
-          <Button asChild variant="outline" size="lg">
+          <Button asChild variant="outline" size="lg" className="bg-card">
             <Link href="/dashboard/settings">Check system status</Link>
           </Button>
         </div>

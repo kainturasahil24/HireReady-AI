@@ -3,6 +3,9 @@
 import * as React from "react";
 import {
   Check,
+  Lightbulb,
+  ListChecks,
+  PenLine,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -10,8 +13,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { WorkspaceEmpty } from "@/components/shared/workspace-empty";
 import { FormField } from "@/components/shared/form-field";
 import { GeneratingState } from "@/components/shared/loading-state";
 import { SaveNotice } from "@/components/shared/save-notice";
@@ -316,14 +319,21 @@ export function ResumeImprover() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
-      <Card className="min-w-0 xl:sticky xl:top-24">
+      <Card className="min-w-0 overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)] xl:sticky xl:top-24">
         <form onSubmit={submit} noValidate>
-          <CardHeader>
-            <CardTitle>Rewrite your resume content</CardTitle>
-            <CardDescription>
-              Get a stronger summary, rewritten bullets and a list of keywords to
-              add. Content is rewritten from your own resume, not invented.
-            </CardDescription>
+          <CardHeader className="border-b border-border/70 bg-[#fbfcff] pb-5">
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                <Wand2 className="size-4" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <CardTitle>Rewrite your resume content</CardTitle>
+                <CardDescription className="mt-1.5">
+                  Get a stronger summary, rewritten bullets and a list of keywords to
+                  add. Content is rewritten from your own resume, not invented.
+                </CardDescription>
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="space-y-5">
             {error ? (
@@ -333,6 +343,7 @@ export function ResumeImprover() {
               </Alert>
             ) : null}
 
+            <div className="space-y-3 rounded-xl border border-border/80 bg-[#fbfcff] p-4">
             {resumesLoading ? (
               <FormField id="improver-resume" label="Resume">
                 <Select value={undefined} disabled>
@@ -391,11 +402,13 @@ export function ResumeImprover() {
             )}
 
             {selectedResume ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 {selectedResume.fileName} · {selectedResume.fileSize.toLocaleString()} bytes
               </p>
             ) : null}
+            </div>
 
+            <div className="space-y-5 border-t border-border/70 pt-5">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-1">
               <FormField
                 id="improver-role"
@@ -448,8 +461,9 @@ export function ResumeImprover() {
                 aria-invalid={Boolean(errors.jobDescription)}
               />
             </FormField>
+            </div>
           </CardContent>
-          <CardFooter>
+          <CardFooter className="border-t border-border/70 bg-muted/25">
             <Button type="submit" variant="accent" loading={busy} disabled={!canImprove} className="flex-1 sm:flex-none">
               {busy ? (
                 "Improving…"
@@ -470,7 +484,7 @@ export function ResumeImprover() {
 
       <div ref={resultRef} className="min-w-0 scroll-mt-24 space-y-4">
         {phase === "idle" ? (
-          <EmptyState
+          <WorkspaceEmpty
             icon={Wand2}
             title="Stronger bullets, written from your own content"
             description="Pick an uploaded resume to get a rewritten summary, stronger bullet points with before/after views, and keywords to add."
@@ -507,18 +521,25 @@ export function ResumeImprover() {
               {analysis.result.summary}
             </Alert>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Before and after suggestions</span>
-                  {acceptedCount > 0 ? (
-                    <Badge variant="success">{acceptedCount} accepted</Badge>
-                  ) : null}
-                </CardTitle>
-                <CardDescription>
-                  Each item was checked so it does not add new facts, numbers,
-                  skills or degrees. AI-generated content is marked clearly.
-                </CardDescription>
+            <Card className="overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)]">
+              <CardHeader className="border-b border-border/70 bg-[#fbfcff] pb-5">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                    <PenLine className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Before and after suggestions</span>
+                      {acceptedCount > 0 ? (
+                        <Badge variant="success">{acceptedCount} accepted</Badge>
+                      ) : null}
+                    </CardTitle>
+                    <CardDescription className="mt-1.5">
+                      Each item was checked so it does not add new facts, numbers,
+                      skills or degrees. AI-generated content is marked clearly.
+                    </CardDescription>
+                  </div>
+                </div>
               </CardHeader>
               <CardContent className="space-y-4">
                 {analysis.result.suggestions.length === 0 ? (
@@ -536,9 +557,9 @@ export function ResumeImprover() {
                       return (
                         <li
                           key={`${index}-${suggestion.original.slice(0, 24)}`}
-                          className={`rounded-xl border border-border p-4 ${isRejected ? "opacity-60" : ""}`}
+                          className={`rounded-xl border border-border/80 bg-card p-4 sm:p-5 ${isRejected ? "opacity-60" : ""}`}
                         >
-                          <div className="mb-3 flex flex-wrap items-center gap-2">
+                          <div className="mb-4 flex flex-wrap items-center gap-1.5">
                             <Badge variant="outline">{suggestion.section}</Badge>
                             {suggestion.tags.map((tag) => (
                               <Badge key={tag} variant="secondary">
@@ -556,20 +577,20 @@ export function ResumeImprover() {
                             ) : null}
                           </div>
 
-                          <div className="grid gap-3 lg:grid-cols-[1fr_auto_1fr] lg:items-start">
-                            <div className="rounded-lg bg-red-50/70 p-3">
-                              <p className="text-[11px] font-semibold tracking-wide text-red-700 uppercase">
+                          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-stretch">
+                            <div className="rounded-xl border border-destructive/10 bg-destructive-bg/60 p-3.5">
+                              <p className="text-[11px] font-semibold tracking-[0.08em] text-destructive-text uppercase">
                                 Before (your resume)
                               </p>
-                              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground line-through decoration-red-300">
+                              <p className="mt-2 text-sm leading-relaxed text-foreground/80 line-through decoration-destructive/30">
                                 {suggestion.original}
                               </p>
                             </div>
-                            <span className="mx-auto hidden text-muted-foreground lg:mt-10 lg:block" aria-hidden>
+                            <span className="mx-auto hidden items-center text-muted-foreground lg:flex" aria-hidden>
                               →
                             </span>
-                            <div className="rounded-lg bg-emerald-50/70 p-3">
-                              <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">
+                            <div className="rounded-xl border border-success/15 bg-success-bg/60 p-3.5">
+                              <p className="text-[11px] font-semibold tracking-[0.08em] text-success-text uppercase">
                                 After (AI suggestion)
                               </p>
                               <Textarea
@@ -581,14 +602,14 @@ export function ResumeImprover() {
                                   }))
                                 }
                                 disabled={!canEdit || regenBusy[index]}
-                                className="mt-1.5 min-h-24 text-sm"
+                                className="mt-2 min-h-24 bg-card text-sm"
                                 aria-label={`Improved text for suggestion ${index + 1}`}
                               />
                             </div>
                           </div>
 
-                          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                            <span className="font-semibold text-foreground">Why: </span>
+                          <p className="mt-3 rounded-lg border border-border/70 bg-[#fbfcff] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                            <span className="font-semibold text-navy-900">Why: </span>
                             {suggestion.reason}
                           </p>
 
@@ -599,7 +620,7 @@ export function ResumeImprover() {
                             <p className="mt-2 text-xs text-destructive">{regenError[index]}</p>
                           ) : null}
 
-                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
                             {isAccepted ? (
                               <CopyButton text={improved} size="sm" />
                             ) : isRejected ? (
@@ -659,7 +680,7 @@ export function ResumeImprover() {
                 )}
 
                 {acceptedCount > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
                     <Button type="button" variant="outline" size="sm" onClick={() => void copyAccepted()}>
                       {copiedAll ? <Check aria-hidden /> : null}
                       {copiedAll ? "Copied" : "Copy accepted changes"}
@@ -673,12 +694,19 @@ export function ResumeImprover() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Stronger action verbs</CardTitle>
-                <CardDescription>
-                  Try one of these verbs in place of a weak phrase.
-                </CardDescription>
+            <Card className="overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)]">
+              <CardHeader className="pb-4">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                    <ListChecks className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <CardTitle>Stronger action verbs</CardTitle>
+                    <CardDescription className="mt-1">
+                      Try one of these verbs in place of a weak phrase.
+                    </CardDescription>
+                  </div>
+                </div>
               </CardHeader>
               <CardContent>
                 {analysis.result.actionVerbSuggestions.length === 0 ? (
@@ -686,16 +714,19 @@ export function ResumeImprover() {
                     No action-verb suggestions were returned.
                   </p>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="space-y-2.5">
                     {analysis.result.actionVerbSuggestions.map((item, index) => (
-                      <li key={`${index}-${item.phrase}`} className="rounded-xl border border-border p-3">
-                        <p className="text-sm text-muted-foreground">
-                          <span className="font-medium text-foreground">{item.phrase}</span>
+                      <li
+                        key={`${index}-${item.phrase}`}
+                        className="rounded-xl border border-border/80 bg-[#fbfcff] p-3.5"
+                      >
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          <span className="font-semibold text-navy-900">{item.phrase}</span>
                           {" → "}
                           {item.strongerOptions.map((verb) => (
                             <span
                               key={verb}
-                              className="mr-1 inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"
+                              className="mr-1 inline-block rounded-md border border-success/15 bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-text"
                             >
                               {verb}
                             </span>
@@ -708,17 +739,30 @@ export function ResumeImprover() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Extra tips</CardTitle>
+            <Card className="overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)]">
+              <CardHeader className="pb-4">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                    <Lightbulb className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <CardTitle>Extra tips</CardTitle>
+                  </div>
+                </div>
               </CardHeader>
               <CardContent>
                 {analysis.result.tips.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No extra tips were returned.</p>
                 ) : (
-                  <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  <ul className="space-y-2.5">
                     {analysis.result.tips.map((tip, index) => (
-                      <li key={`${index}-${tip.slice(0, 24)}`}>{tip}</li>
+                      <li
+                        key={`${index}-${tip.slice(0, 24)}`}
+                        className="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground"
+                      >
+                        <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+                        <span>{tip}</span>
+                      </li>
                     ))}
                   </ul>
                 )}

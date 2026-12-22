@@ -5,10 +5,11 @@ import { cn } from "@/lib/utils";
 type AlertVariant = "info" | "destructive" | "warning" | "success";
 
 const styles: Record<AlertVariant, string> = {
-  info: "border-blue-200 bg-blue-50 text-blue-900 [&_svg]:text-blue-600",
-  destructive: "border-red-200 bg-red-50 text-red-900 [&_svg]:text-red-600",
-  warning: "border-amber-200 bg-amber-50 text-amber-900 [&_svg]:text-amber-600",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-900 [&_svg]:text-emerald-600",
+  info: "border-primary/15 bg-primary-soft text-navy-900 [&_svg]:text-primary",
+  destructive:
+    "border-destructive/15 bg-destructive-bg text-navy-900 [&_svg]:text-destructive-text",
+  warning: "border-warning/20 bg-warning-bg text-navy-900 [&_svg]:text-warning-text",
+  success: "border-success/15 bg-success-bg text-navy-900 [&_svg]:text-success-text",
 };
 
 const icons: Record<AlertVariant, React.ElementType> = {

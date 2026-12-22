@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { FileUp, RefreshCw, Sparkles, Target, Trash2 } from "lucide-react";
 import { JobMatchView } from "@/components/results/job-match-view";
-import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { WorkspaceEmpty } from "@/components/shared/workspace-empty";
 import { FormField } from "@/components/shared/form-field";
 import { GeneratingState } from "@/components/shared/loading-state";
 import { SaveNotice } from "@/components/shared/save-notice";
@@ -120,14 +120,21 @@ export function JobMatcher() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
-      <Card className="xl:sticky xl:top-24">
+      <Card className="min-w-0 overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)] xl:sticky xl:top-24">
         <form onSubmit={submit} noValidate>
-          <CardHeader>
-            <CardTitle>Match a resume to a job</CardTitle>
-            <CardDescription>
-              Pick one of your uploaded resumes and paste the job description. You get a
-              match percentage, skill gaps and simple next steps.
-            </CardDescription>
+          <CardHeader className="border-b border-border/70 bg-[#fbfcff] pb-5">
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+                <Target className="size-4" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <CardTitle>Match a resume to a job</CardTitle>
+                <CardDescription className="mt-1.5">
+                  Pick one of your uploaded resumes and paste the job description. You get a
+                  match percentage, skill gaps and simple next steps.
+                </CardDescription>
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="space-y-5">
             {task.error && Object.keys(task.error.fieldErrors ?? {}).length > 0 ? (
@@ -136,6 +143,7 @@ export function JobMatcher() {
               </Alert>
             ) : null}
 
+            <div className="space-y-3 rounded-xl border border-border/80 bg-[#fbfcff] p-4">
             {resumesLoading ? (
               <FormField id="matcher-resume" label="Resume">
                 <Select value={undefined} disabled>
@@ -205,7 +213,7 @@ export function JobMatcher() {
             )}
 
             {selectedResume ? (
-              <p className="-mt-2 text-xs text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 {formatBytes(selectedResume.fileSize)}
                 {resumePageLabel(selectedResume.pageCount) ? (
                   <> · {resumePageLabel(selectedResume.pageCount)}</>
@@ -213,7 +221,9 @@ export function JobMatcher() {
                 · {selectedResume.extractedChars.toLocaleString()} characters read
               </p>
             ) : null}
+            </div>
 
+            <div className="space-y-4 rounded-xl border border-border/80 bg-[#fbfcff] p-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 id="matcher-title"
@@ -266,11 +276,12 @@ export function JobMatcher() {
                 aria-invalid={Boolean(errors.jobDescription)}
               />
             </FormField>
-            <p className="-mt-2 text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               At least 80 characters. More detail gives a better skill check.
             </p>
+            </div>
           </CardContent>
-          <CardFooter>
+          <CardFooter className="border-t border-border/70 bg-muted/25">
             <Button
               type="submit"
               variant="accent"
@@ -297,7 +308,7 @@ export function JobMatcher() {
 
       <div ref={resultRef} className="min-w-0 scroll-mt-24 space-y-4">
         {task.status === "idle" ? (
-          <EmptyState
+          <WorkspaceEmpty
             icon={Target}
             title="See how well your resume fits a job"
             description="Select an uploaded resume and paste a job description. You get a match percentage, matched and missing skills, relevant experience and easy next steps."

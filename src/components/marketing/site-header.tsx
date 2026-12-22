@@ -16,8 +16,8 @@ export function SiteHeader() {
   const [open, setOpen] = React.useState(false);
 
   return (
-    <header className="absolute inset-x-0 top-0 z-50">
-      <div className="mx-auto flex h-18 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-50 border-b border-white/10 bg-navy-950/95 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Logo variant="dark" />
 
         <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
@@ -25,7 +25,7 @@ export function SiteHeader() {
             <a
               key={link.href}
               href={link.href}
-              className="rounded-lg px-3.5 py-2 text-sm font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className="rounded-lg px-3.5 py-2 text-sm font-medium text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:ring-2 focus-visible:ring-blue-400/70 focus-visible:outline-none"
             >
               {link.label}
             </a>
@@ -43,7 +43,7 @@ export function SiteHeader() {
 
         <button
           type="button"
-          className="inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:outline-none md:hidden"
+          className="inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:outline-none md:hidden"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
           aria-controls="mobile-menu"
@@ -56,7 +56,7 @@ export function SiteHeader() {
       {open ? (
         <div
           id="mobile-menu"
-          className="mx-4 rounded-2xl border border-white/10 bg-navy-900/95 p-4 shadow-2xl backdrop-blur-md md:hidden"
+          className="absolute inset-x-4 top-full z-50 mt-2 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-white/10 bg-navy-900 p-4 shadow-[var(--shadow-float)] md:hidden"
         >
           <nav aria-label="Mobile" className="flex flex-col gap-1">
             {LINKS.map((link) => (

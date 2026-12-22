@@ -26,23 +26,23 @@ export function GeneratingState({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6",
+        "relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-md)] sm:p-6",
         className,
       )}
     >
-      <div className="flex items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary/10 to-accent/15">
+      <div className="flex items-start gap-4">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-primary/10 bg-primary-soft">
           <Spinner className="size-5" />
         </div>
-        <div>
-          <p className="text-sm font-semibold">{title}</p>
-          <p className="text-xs text-muted-foreground">{description}</p>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] leading-snug font-semibold text-navy-900">{title}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</p>
+          <div className="mt-5 space-y-2.5">
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-4/5" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </div>
         </div>
-      </div>
-      <div className="space-y-2.5">
-        <Skeleton className="h-3.5 w-11/12" />
-        <Skeleton className="h-3.5 w-4/5" />
-        <Skeleton className="h-3.5 w-2/3" />
       </div>
     </div>
   );

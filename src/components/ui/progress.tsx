@@ -26,7 +26,7 @@ export function Progress({
     >
       <ProgressPrimitive.Indicator
         className={cn(
-          "h-full rounded-full bg-gradient-to-r from-primary to-accent transition-[width] duration-500",
+          "h-full rounded-full bg-primary transition-[width] duration-500",
           indicatorClassName,
         )}
         style={{ width: `${safeValue}%` }}

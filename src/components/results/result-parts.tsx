@@ -17,13 +17,19 @@ export function ResultSection({
   className?: string;
 }) {
   return (
-    <Card className={className}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {Icon ? <Icon className="size-[18px] text-primary" aria-hidden /> : null}
-          {title}
-        </CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
+    <Card className={cn("rounded-2xl border-border/80 shadow-[var(--shadow-md)]", className)}>
+      <CardHeader className="pb-4">
+        <div className="flex items-start gap-3">
+          {Icon ? (
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary-soft text-primary">
+              <Icon className="size-4" aria-hidden />
+            </span>
+          ) : null}
+          <div className="min-w-0">
+            <CardTitle>{title}</CardTitle>
+            {description ? <CardDescription className="mt-1">{description}</CardDescription> : null}
+          </div>
+        </div>
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
@@ -46,7 +52,7 @@ export function ChipList({
     <ul className="flex flex-wrap gap-2">
       {items.map((item) => (
         <li key={item}>
-          <Badge variant={variant} className="px-3 py-1 text-[13px] font-normal">
+          <Badge variant={variant} className="px-2.5 py-1 text-[13px] font-normal">
             {item}
           </Badge>
         </li>
@@ -87,16 +93,16 @@ export function BulletList({
 }
 
 const priorityStyles: Record<string, string> = {
-  high: "bg-red-50 text-red-700",
-  medium: "bg-amber-50 text-amber-700",
-  low: "bg-blue-50 text-blue-700",
+  high: "border-destructive/15 bg-destructive-bg text-destructive-text",
+  medium: "border-warning/20 bg-warning-bg text-warning-text",
+  low: "border-primary/15 bg-primary-soft text-primary",
 };
 
 export function PriorityBadge({ priority }: { priority: "high" | "medium" | "low" }) {
   return (
     <span
       className={cn(
-        "inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+        "inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase",
         priorityStyles[priority],
       )}
     >
@@ -125,17 +131,24 @@ export function SuggestionList({
   return (
     <ol className="space-y-3">
       {items.map((item, index) => (
-        <li key={`${index}-${item.title}`} className="rounded-xl border border-border bg-card p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+        <li
+          key={`${index}-${item.title}`}
+          className="rounded-xl border border-border/80 bg-[#fbfcff] p-4"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-navy-900 text-[11px] font-semibold text-white tabular-nums">
               {index + 1}
             </span>
-            <p className="text-sm font-semibold">{item.title}</p>
-            <PriorityBadge priority={item.priority} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm leading-snug font-semibold text-navy-900">{item.title}</p>
+                <PriorityBadge priority={item.priority} />
+              </div>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                {item.detail}
+              </p>
+            </div>
           </div>
-          <p className="mt-2 pl-8 text-sm leading-relaxed text-muted-foreground">
-            {item.detail}
-          </p>
         </li>
       ))}
     </ol>

@@ -15,7 +15,7 @@ import {
   SuggestionList,
 } from "@/components/results/result-parts";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ScoreGauge, scoreTone } from "@/components/shared/score-gauge";
 import type { JobMatchResult, JobMatchSkill } from "@/lib/ai/schemas";
@@ -74,55 +74,55 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
 
   return (
     <div className="space-y-5">
-      <Card className="overflow-hidden">
-        <CardContent className="grid gap-6 p-5 sm:p-6 md:grid-cols-[auto_1fr] md:items-center">
-          <div className="flex flex-col items-center gap-2">
+      <Card className="overflow-hidden rounded-2xl border-border/80 shadow-[var(--shadow-md)]">
+        <div className="grid gap-0 lg:grid-cols-[260px_minmax(0,1fr)]">
+          <div className="flex flex-col items-center justify-center gap-2 border-b border-border/70 bg-[#f8faff] p-5 sm:p-6 lg:border-r lg:border-b-0">
             <ScoreGauge score={result.matchPercentage} label="Match" />
-            <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", tone.bg)}>
+            <span className={cn("rounded-md border border-transparent px-2.5 py-1 text-xs font-semibold", tone.bg)}>
               {tone.label} fit
             </span>
           </div>
-          <div className="min-w-0 md:border-l md:border-border md:pl-6">
-            <p className="text-xs font-semibold tracking-[0.12em] text-primary uppercase">
+          <div className="min-w-0 p-5 sm:p-6">
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-primary uppercase">
               What this match means
             </p>
-            <p className="mt-2 text-[0.95rem] leading-relaxed">{result.summary}</p>
+            <p className="mt-2 text-[0.95rem] leading-relaxed text-navy-900">{result.summary}</p>
 
-            <div className="mt-5 space-y-3">
-              <div>
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="font-medium">
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-border/80 bg-[#fbfcff] p-4">
+                <div className="flex items-start justify-between gap-3 text-xs">
+                  <span className="font-semibold text-navy-900">
                     Skill coverage · {SKILL_COVERAGE_WEIGHT}% of the score
                   </span>
-                  <span className="font-bold text-navy-900">{result.skillCoverage}%</span>
+                  <span className="font-bold text-navy-900 tabular-nums">{result.skillCoverage}%</span>
                 </div>
-                <Progress value={result.skillCoverage} className="mt-1.5" />
-                <p className="mt-1 text-xs text-muted-foreground">
+                <Progress value={result.skillCoverage} className="mt-2" />
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   Matched skills divided by all skills found in the job description. Required
                   skills count twice.
                 </p>
               </div>
-              <div>
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="font-medium">
+              <div className="rounded-xl border border-border/80 bg-[#fbfcff] p-4">
+                <div className="flex items-start justify-between gap-3 text-xs">
+                  <span className="font-semibold text-navy-900">
                     AI relevance review · {SEMANTIC_RELEVANCE_WEIGHT}% of the score
                   </span>
-                  <span className="font-bold text-navy-900">{result.semanticRelevance}%</span>
+                  <span className="font-bold text-navy-900 tabular-nums">{result.semanticRelevance}%</span>
                 </div>
-                <Progress value={result.semanticRelevance} className="mt-1.5" />
-                <p className="mt-1 text-xs text-muted-foreground">
+                <Progress value={result.semanticRelevance} className="mt-2" />
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   Gemini&apos;s review of your experience, projects and overall fit for this
                   job.
                 </p>
               </div>
             </div>
-            <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            <p className="mt-3 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
               {totalSkills > 0
                 ? `Match % = ${SKILL_COVERAGE_WEIGHT}% skill coverage + ${SEMANTIC_RELEVANCE_WEIGHT}% AI relevance.`
                 : "The job description did not list clear skills, so the match uses AI relevance only."}
             </p>
           </div>
-        </CardContent>
+        </div>
       </Card>
 
       <ResultSection
@@ -137,17 +137,19 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
           </p>
         ) : (
           <>
-            <SkillGapChart
-              requiredMatched={matchedRequired}
-              requiredMissing={missingRequired}
-              preferredMatched={matchedPreferred}
-              preferredMissing={missingPreferred}
-            />
+            <div className="rounded-xl border border-border/80 bg-[#fbfcff] p-3 sm:p-4">
+              <SkillGapChart
+                requiredMatched={matchedRequired}
+                requiredMissing={missingRequired}
+                preferredMatched={matchedPreferred}
+                preferredMissing={missingPreferred}
+              />
+            </div>
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-              <div>
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-border/80 bg-[#fbfcff] p-4">
+                <p className="text-sm font-semibold text-navy-900">
                   Required by the job{" "}
-                  <span className="font-normal text-muted-foreground">
+                  <span className="font-normal text-muted-foreground tabular-nums">
                     ({result.requiredSkills.length})
                   </span>
                 </p>
@@ -156,7 +158,7 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
                     No required skills were found in the job description.
                   </p>
                 ) : (
-                  <ul className="mt-2 flex flex-wrap gap-2">
+                  <ul className="mt-3 flex flex-wrap gap-2">
                     {result.requiredSkills.map((name) => {
                       const found = matchedNames.has(name);
                       return (
@@ -174,10 +176,10 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
                   </ul>
                 )}
               </div>
-              <div>
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-border/80 bg-[#fbfcff] p-4">
+                <p className="text-sm font-semibold text-navy-900">
                   Preferred by the job{" "}
-                  <span className="font-normal text-muted-foreground">
+                  <span className="font-normal text-muted-foreground tabular-nums">
                     ({result.preferredSkills.length})
                   </span>
                 </p>
@@ -186,7 +188,7 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
                     The job description does not list any preferred skills.
                   </p>
                 ) : (
-                  <ul className="mt-2 flex flex-wrap gap-2">
+                  <ul className="mt-3 flex flex-wrap gap-2">
                     {result.preferredSkills.map((name) => {
                       const found = matchedNames.has(name);
                       return (
@@ -250,7 +252,7 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
               {result.relevantExperience.map((item, index) => (
                 <li
                   key={`${index}-${item.title}`}
-                  className="rounded-xl border border-border bg-muted/30 p-4"
+                  className="rounded-xl border border-border/80 bg-[#fbfcff] p-4"
                 >
                   <p className="text-sm font-semibold">{item.title}</p>
                   {item.company ? (
@@ -279,7 +281,7 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
               {result.relevantProjects.map((item, index) => (
                 <li
                   key={`${index}-${item.name}`}
-                  className="rounded-xl border border-border bg-muted/30 p-4"
+                  className="rounded-xl border border-border/80 bg-[#fbfcff] p-4"
                 >
                   <p className="text-sm font-semibold">{item.name}</p>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
@@ -303,7 +305,7 @@ export function JobMatchView({ result }: { result: JobMatchResult }) {
         />
       </ResultSection>
 
-      <p className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+      <p className="flex items-start gap-2 rounded-xl border border-border/80 bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground shadow-[var(--shadow-sm)]">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <span>{JOB_MATCH_DISCLAIMER}</span>
       </p>

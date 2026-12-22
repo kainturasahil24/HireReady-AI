@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Target } from "lucide-react";
 import { JobMatcher } from "@/components/features/job-matcher";
-import { PageHeader } from "@/components/shared/page-header";
+import { ToolHeader } from "@/components/shared/tool-header";
 
 export const metadata: Metadata = {
   title: "Job Matcher",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function JobMatcherPage() {
   return (
     <div className="space-y-6">
-      <PageHeader
+      <ToolHeader
         icon={Target}
         title="Job Matcher"
         description="Select one of your uploaded resumes and paste a job description. You get a match percentage, required and preferred skills, matched and missing skills, relevant experience and job-specific tips in simple words."
